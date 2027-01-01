@@ -35,7 +35,7 @@ var vorlagenDateien embed.FS
 
 const maxDatei = 10 << 20
 
-var vorlagen = ladeVorlagen("login", "dashboard", "report", "list", "new", "review", "trip", "error")
+var vorlagen = ladeVorlagen("login", "dashboard", "report", "list", "new", "review", "projects", "trip", "error")
 
 func ladeVorlagen(namen ...string) map[string]*template.Template {
 	m := map[string]*template.Template{}
@@ -88,6 +88,12 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /reisen/{nr}/steuer", s.steuer)
 	m.HandleFunc("GET /pruefung", s.pruefung)
 	m.HandleFunc("GET /auswertung", s.auswertung)
+	m.HandleFunc("GET /projekte", s.projekte)
+	m.HandleFunc("POST /projekte", s.projektNeu)
+	m.HandleFunc("POST /projekte/{id}", s.projektUmbenennen)
+	m.HandleFunc("POST /projekte/{id}/sperren", s.projektSperren(true))
+	m.HandleFunc("POST /projekte/{id}/freigeben", s.projektSperren(false))
+	m.HandleFunc("POST /projekte/{id}/loeschen", s.projektLoeschen)
 	if s.Beispielbeleg != nil {
 		m.HandleFunc("POST /reisen/{nr}/beispielbeleg", s.beispielbeleg)
 	}
@@ -249,9 +255,23 @@ func (n neuSeite) Zeile(e ...trip.Etappe) etappenZeile {
 	return z
 }
 
+// zeigeAntrag zeigt das Formular, wenn sich alles dafür laden ließ.
+func zeigeAntrag(w http.ResponseWriter, r *http.Request, status int, n neuSeite, err error) {
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	zeige(w, r, status, "new", n.Vorgang(), n)
+}
+
 // neuSeite rechnet den Antrag durch und stellt alles für die Anzeige zusammen.
-func (s *Server) neuSeite(a trip.Antrag) neuSeite {
-	n := neuSeite{Antrag: a, Projekte: trip.Projekte, Vorschlaege: slices.Clone(trip.Ziele)}
+// bisher ist das Projekt einer gespeicherten Reise, sonst leer.
+func (s *Server) neuSeite(ctx context.Context, a trip.Antrag, bisher string) (neuSeite, error) {
+	projekte, err := s.Dienst.Projektauswahl(ctx, bisher)
+	if err != nil {
+		return neuSeite{}, err
+	}
+	n := neuSeite{Antrag: a, Projekte: projekte, Vorschlaege: slices.Clone(trip.Ziele)}
 	for _, l := range s.Dienst.Laender() {
 		if i := len(n.Regionen) - 1; i < 0 || n.Regionen[i].Name != l.Region {
 			n.Regionen = append(n.Regionen, region{Name: l.Region})
@@ -277,7 +297,7 @@ func (s *Server) neuSeite(a trip.Antrag) neuSeite {
 		n.Fehler = err.Error()
 	}
 	n.Kacheln = antragKacheln(a, e, n.Gerechnet)
-	return n
+	return n, nil
 }
 
 func antragKacheln(a trip.Antrag, e rules.Ergebnis, ok bool) []kachel {
@@ -348,11 +368,12 @@ func (s *Server) neu(w http.ResponseWriter, r *http.Request) {
 	jetzt := time.Now()
 	mo := time.Date(jetzt.Year(), jetzt.Month(), jetzt.Day(), 0, 0, 0, 0, time.UTC)
 	mo = mo.AddDate(0, 0, 7-(int(mo.Weekday())+6)%7)
-	zeige(w, r, http.StatusOK, "new", "Neue Reise", s.neuSeite(trip.Antrag{
-		Ziel: trip.Ziele[0].Ort, Land: trip.Ziele[0].Land, Projekt: trip.Projekte[0], Kilometer: trip.Ziele[0].Kilometer,
+	n, err := s.neuSeite(r.Context(), trip.Antrag{
+		Ziel: trip.Ziele[0].Ort, Land: trip.Ziele[0].Land, Kilometer: trip.Ziele[0].Kilometer,
 		Von: mo.Add(7*time.Hour + 30*time.Minute), Bis: mo.AddDate(0, 0, 2).Add(15 * time.Hour),
 		Fahrt: rules.Bahn, Naechtigung: rules.Hotel,
-	}))
+	}, "")
+	zeigeAntrag(w, r, http.StatusOK, n, err)
 }
 
 // liesAntrag übernimmt die Formularfelder. Unlesbare Zeiten bleiben leer und
@@ -407,7 +428,12 @@ func (s *Server) vorschau(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
 		return
 	}
-	sende(w, http.StatusOK, "new", "vorschau", s.neuSeite(a))
+	n, err := s.neuSeite(r.Context(), a, "")
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	sende(w, http.StatusOK, "new", "vorschau", n)
 }
 
 func (s *Server) beantrage(w http.ResponseWriter, r *http.Request) {
@@ -418,9 +444,9 @@ func (s *Server) beantrage(w http.ResponseWriter, r *http.Request) {
 	}
 	nr, err := s.Dienst.Beantrage(r.Context(), werFragt(r), a)
 	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
-		n := s.neuSeite(a)
+		n, err := s.neuSeite(r.Context(), a, "")
 		n.Fehler = "Noch nicht gesendet. " + ef.Text
-		zeige(w, r, http.StatusUnprocessableEntity, "new", "Neue Reise", n)
+		zeigeAntrag(w, r, http.StatusUnprocessableEntity, n, err)
 		return
 	}
 	if err != nil {
@@ -445,13 +471,13 @@ func (s *Server) aenderbar(r *http.Request) (trip.Reise, error) {
 
 // aendernSeite zeigt die Eingaben a zur Reise re. Was genehmigt wurde, kommt
 // immer aus der gespeicherten Reise.
-func (s *Server) aendernSeite(re trip.Reise, a trip.Antrag, version int) neuSeite {
+func (s *Server) aendernSeite(ctx context.Context, re trip.Reise, a trip.Antrag, version int) (neuSeite, error) {
 	if re.Stand == trip.Genehmigt {
 		a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = re.Ziel, re.Land, re.Projekt, re.Zweck, re.Adresse
 	}
-	n := s.neuSeite(a)
+	n, err := s.neuSeite(ctx, a, re.Projekt)
 	n.Nummer, n.Version, n.Stand = re.Nummer, version, re.Stand
-	return n
+	return n, err
 }
 
 func (s *Server) bearbeiten(w http.ResponseWriter, r *http.Request) {
@@ -460,8 +486,8 @@ func (s *Server) bearbeiten(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	n := s.aendernSeite(re, re.Angaben(), len(re.Verlauf))
-	zeige(w, r, http.StatusOK, "new", n.Vorgang(), n)
+	n, err := s.aendernSeite(r.Context(), re, re.Angaben(), len(re.Verlauf))
+	zeigeAntrag(w, r, http.StatusOK, n, err)
 }
 
 func (s *Server) aendernVorschau(w http.ResponseWriter, r *http.Request) {
@@ -475,7 +501,12 @@ func (s *Server) aendernVorschau(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	sende(w, http.StatusOK, "new", "vorschau", s.aendernSeite(re, a, version(r)))
+	n, err := s.aendernSeite(r.Context(), re, a, version(r))
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	sende(w, http.StatusOK, "new", "vorschau", n)
 }
 
 func (s *Server) aendern(w http.ResponseWriter, r *http.Request) {
@@ -492,9 +523,9 @@ func (s *Server) aendern(w http.ResponseWriter, r *http.Request) {
 			fehlerseite(w, r, err)
 			return
 		}
-		n := s.aendernSeite(re, a, version(r))
+		n, err := s.aendernSeite(r.Context(), re, a, version(r))
 		n.Fehler = "Nicht gespeichert. " + ef.Text
-		zeige(w, r, http.StatusUnprocessableEntity, "new", n.Vorgang(), n)
+		zeigeAntrag(w, r, http.StatusUnprocessableEntity, n, err)
 		return
 	}
 	if err != nil {

@@ -7,6 +7,7 @@ package sample
 import (
 	"context"
 	"embed"
+	"errors"
 	"time"
 
 	"github.com/Noschvie/reikos/internal/auth"
@@ -17,13 +18,16 @@ import (
 //go:embed *.png
 var bilder embed.FS
 
+// Projekte sind erfunden.
+var Projekte = []trip.Projekt{{Nummer: "1003", Name: "Weiterbildung"}, {Nummer: "1007", Name: "Vertrieb"}, {Nummer: "2041", Name: "Kundenportal"}}
+
 // Speicher ist, was zum Anlegen der Beispiele nötig ist.
 type Speicher interface {
 	trip.Speicher
 	auth.Speicher
 }
 
-// Fuelle legt für die Person drei Beispielreisen an, sofern es noch gar keine
+// Fuelle legt Projekte und für die Person drei Beispielreisen an, sofern es noch gar keine
 // Reise gibt. Genehmigt hat sie eine erfundene Person ohne Zugang.
 func Fuelle(ctx context.Context, d *trip.Dienst, s Speicher, wer trip.Benutzer) error {
 	vorhanden, err := s.Reisen(ctx)
@@ -33,6 +37,11 @@ func Fuelle(ctx context.Context, d *trip.Dienst, s Speicher, wer trip.Benutzer) 
 	petra, err := s.BenutzerSpeichern(ctx, auth.Person{Anbieter: "beispiel", Kennung: "genehmigung", Name: "Petra Moser", Rolle: trip.Abrechner})
 	if err != nil {
 		return err
+	}
+	for _, p := range Projekte {
+		if err := s.ProjektAnlegen(ctx, p); err != nil && !errors.Is(err, trip.ErrVorhanden) {
+			return err
+		}
 	}
 	zeit := func(monat time.Month, tag, std, min int, jahr int) time.Time {
 		return time.Date(jahr, monat, tag, std, min, 0, 0, time.UTC)

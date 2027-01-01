@@ -57,7 +57,7 @@ docker compose up -d
 
 ### Testablauf
 
-1. **`reisender`:** **Neue Reise**, Zweck eintragen, im Tagesplan ein Essen anhaken, **Zur Genehmigung senden**.
+1. **`reisender`:** **Neue Reise**, Projekt wählen, Zweck eintragen, im Tagesplan ein Essen anhaken, **Zur Genehmigung senden**.
 2. **`abrechner`:** Nach der Anmeldung erscheint die **Übersicht**. Unter **Anträge genehmigen** die Reise öffnen, **Genehmigen**.
 3. **`reisender`:** Reise öffnen, **Reisedaten anpassen**, die Rückkehr zwei Stunden später eintragen und speichern. Das Taggeld ist neu gerechnet, unter **Verlauf** stehen alter und neuer Wert.
 4. **`reisender`:** Einen Beleg hinzufügen, eine Bemerkung schreiben, **Abrechnung einreichen**. Zeiten und Belege lassen sich danach nicht mehr ändern.
@@ -90,6 +90,18 @@ Die Abrechnung muss spätestens 6 Wochen nach dem Ende der Reise eingereicht sei
 5. **`reisender`:** **Antrag zurückziehen**. Danach lässt er sich wieder überarbeiten und senden.
 6. **`abrechner`:** Den erneut gesendeten Antrag **Genehmigen**.
 7. **`reisender`:** **Die Reise findet nicht statt**, Grund eintragen, **Reise stornieren**. Danach ist nichts mehr möglich.
+
+### Projekte pflegen
+
+Abrechner pflegen unter **Projekte** die Liste, aus der alle im Reiseantrag wählen. Ein Projekt hat eine Nummer und einen Namen. Die Nummer ist eindeutig und bleibt fest. Löschen lässt es sich nur, solange keine Reise darauf verweist, egal in welchem Stand. Sonst bleibt das Sperren. Ohne wählbares Projekt ist kein Antrag möglich.
+
+Eine Reise hält die Bezeichnung fest, mit der sie beantragt wurde. Umbenennen und Sperren ändern daran nichts. Auch beim Ändern oder erneuten Senden eines Antrags bleibt das bisherige Projekt wählbar.
+
+1. **`abrechner`:** **Projekte** öffnen, Nummer 3001 und Name Messe eintragen, **Anlegen**.
+2. **`reisender`:** **Neue Reise**, Projekt **3001 Messe** wählen, Zweck eintragen und senden.
+3. **`abrechner`:** Den Namen in **Messe Linz** ändern und **Speichern**. Auf der Reise steht weiter **3001 Messe**, für neue Reisen gibt es **3001 Messe Linz**.
+4. **`abrechner`:** **Sperren**. Das Projekt fehlt im Formular für neue Reisen. **Freigeben** holt es zurück. **Löschen** fehlt, weil es eine Reise dazu gibt.
+5. **`abrechner`:** Ein weiteres Projekt anlegen und gleich wieder **Löschen**.
 
 ### Auslandsreise testen
 
@@ -263,9 +275,10 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die A1-Bescheinigung beantragt reikos nicht selbst, es meldet nur die Angaben dafür. Für Länder außerhalb von EU, EWR, Schweiz und Vereinigtem Königreich meldet es nichts, dort können andere Bescheinigungen nötig sein.
 - Nach der Genehmigung braucht es für ein anderes Ziel einen neuen Antrag. Eine Reise mit Belegen lässt sich nicht stornieren, für Stornokosten einer entfallenen Reise gibt es noch keinen Ablauf. Buchen, Auszahlen, Export und Vorschüsse fehlen.
-- Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
+- Die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
-- Keine Verwaltung, keine Vertretung.
+- Projekte haben nur Nummer und Name. Die Auswertung zeigt sie noch nicht.
+- Keine Verwaltung von Benutzern, keine Vertretung.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.
 
 ## Fremde Bestandteile

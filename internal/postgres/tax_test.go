@@ -26,6 +26,7 @@ func dienstMit(t *testing.T, db *postgres.DB, z rules.Zahlung) *trip.Dienst {
 	muss(t, err)
 	o, err = o.Mit(z)
 	muss(t, err)
+	projektFuer(t, db)
 	return trip.NeuerDienst(o, db)
 }
 

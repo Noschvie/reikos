@@ -95,7 +95,7 @@ func route(a Antrag) ([]rules.Halt, error) {
 // Beantrage prüft und speichert eine neue Reise. Die Berechnung wird mit
 // gespeichert und ändert sich nur, wenn die reisende Person die Angaben ändert.
 func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, error) {
-	a, e, err := d.pruefeAntrag(a)
+	a, e, err := d.pruefeAntrag(ctx, a, "")
 	if err != nil {
 		return "", err
 	}
@@ -110,9 +110,14 @@ func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, e
 	})
 }
 
-// pruefeAntrag prüft alle Angaben eines Antrags und rechnet ihn durch.
-func (d *Dienst) pruefeAntrag(a Antrag) (Antrag, rules.Ergebnis, error) {
+// pruefeAntrag prüft alle Angaben eines Antrags und rechnet ihn durch. bisher
+// ist das Projekt einer bestehenden Reise, sonst leer.
+func (d *Dienst) pruefeAntrag(ctx context.Context, a Antrag, bisher string) (Antrag, rules.Ergebnis, error) {
 	e, err := d.Berechne(a)
+	if err != nil {
+		return a, e, err
+	}
+	projekte, err := d.Projektauswahl(ctx, bisher)
 	if err != nil {
 		return a, e, err
 	}
@@ -122,8 +127,8 @@ func (d *Dienst) pruefeAntrag(a Antrag) (Antrag, rules.Ergebnis, error) {
 		return a, e, errUnlesbar
 	case a.Ziel == "" || zuLang(a.Ziel):
 		return a, e, fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
-	case !slices.Contains(Projekte, a.Projekt):
-		return a, e, fehler("Bitte ein Projekt auswählen.")
+	case !slices.Contains(projekte, a.Projekt):
+		return a, e, ErrKeinProjekt
 	case a.Zweck == "":
 		return a, e, fehler("Bitte den Reisezweck angeben.")
 	case zuLang(a.Zweck) || zuLang(a.Adresse):

@@ -20,7 +20,7 @@
 </div>
 <datalist id="orte">{{range .Vorschlaege}}<option value="{{.Ort}}" data-land="{{.Land}}"{{with .Kilometer}} data-km="{{.}}"{{end}}></option>{{end}}</datalist>
 <div class="halb">
-<div class="feld"><label for="projekt">Projekt</label><select id="projekt" name="projekt" class="eingabe">{{range .Projekte}}<option{{if eq . $.Antrag.Projekt}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+<div class="feld"><label for="projekt">Projekt</label><select id="projekt" name="projekt" class="eingabe"><option value="">Bitte wählen</option>{{range .Projekte}}<option{{if eq . $.Antrag.Projekt}} selected{{end}}>{{.}}</option>{{end}}</select>{{if not .Projekte}}<span class="klein">Derzeit ist kein Projekt wählbar. Bitte wende dich an die Abrechnungsstelle.</span>{{end}}</div>
 </div>
 <div class="feld"><label for="zweck">Reisezweck</label><input id="zweck" name="zweck" class="eingabe" maxlength="200" value="{{.Antrag.Zweck}}" placeholder="z. B. Workshop beim Kunden"></div>
 <div class="hinweis nur-ausland"><span><b>A1-Bescheinigung nötig.</b> Bei Reisen in EU, EWR oder Schweiz braucht die Personalabteilung die Adresse am Zielort.</span></div>
@@ -69,7 +69,7 @@
 <div>
 <div class="klein"><a href="/reisen">Meine Reisen</a> / {{if .Nummer}}<a class="mono" href="{{template "zurueck" .}}">{{.Nummer}}</a> / {{end}}{{.Vorgang}}</div>
 <div class="zeile"><h1>{{.Antrag.Ziel}}, {{if .Gerechnet}}{{zeitraum .Antrag.Von .Antrag.Bis}}{{else}}Zeitraum offen{{end}}</h1>{{if .Nummer}}<span class="marker {{.Stand}}">{{stand .Stand}}</span>{{else}}<span class="marker">Entwurf</span>{{end}}</div>
-<p class="klein">{{with .Antrag.Zweck}}{{.}} · {{end}}{{.Antrag.Projekt}}</p>
+<p class="klein">{{.Antrag.Zweck}}{{if and .Antrag.Zweck .Antrag.Projekt}} · {{end}}{{.Antrag.Projekt}}</p>
 </div>
 <div class="zeile nur-tisch"><a class="knopf" href="{{template "zurueck" .}}">Abbrechen</a><button class="knopf haupt" id="senden">{{template "senden" .}}</button></div>
 </div>{{end}}

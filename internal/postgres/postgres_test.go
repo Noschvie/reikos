@@ -37,7 +37,7 @@ func position(brutto rules.Cent, satz int) []trip.Position {
 }
 
 func antrag() trip.Antrag {
-	return trip.Antrag{Ziel: "Graz", Land: rules.Inland, Projekt: trip.Projekte[0], Zweck: "Workshop",
+	return trip.Antrag{Ziel: "Graz", Land: rules.Inland, Projekt: "2041 Kundenportal", Zweck: "Workshop",
 		Von: time.Date(2027, 1, 18, 7, 30, 0, 0, time.UTC), Bis: time.Date(2027, 1, 20, 15, 10, 0, 0, time.UTC),
 		Fahrt: rules.Bahn, Naechtigung: rules.Hotel, Essen: map[string]rules.Essen{"2027-01-19": {Mittag: true}}}
 }
@@ -59,10 +59,19 @@ func benutzer(t *testing.T, db *postgres.DB, kennung string, rolle trip.Rolle) t
 	return b
 }
 
+// projektFuer legt das Projekt aus antrag an.
+func projektFuer(t *testing.T, db *postgres.DB) {
+	t.Helper()
+	if err := db.ProjektAnlegen(context.Background(), trip.Projekt{Nummer: "2041", Name: "Kundenportal"}); !errors.Is(err, trip.ErrVorhanden) { // nach einem Neustart
+		muss(t, err)
+	}
+}
+
 func dienst(t *testing.T, db *postgres.DB) *trip.Dienst {
 	t.Helper()
 	o, err := rules.NeuOesterreich(rules.Kalendertag)
 	muss(t, err)
+	projektFuer(t, db)
 	return trip.NeuerDienst(o, db)
 }
 
