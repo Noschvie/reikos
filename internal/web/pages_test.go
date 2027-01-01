@@ -190,7 +190,7 @@ func TestSchaltflaechen(t *testing.T) {
 		t.Fatalf("Antrag: %d", status)
 	}
 	alle := []string{"Abrechnung einreichen", "Beleg hinzufügen", `value="genehmigen"`, `value="ablehnen"`, `value="abschliessen"`, `value="zurueckgeben"`,
-		"Antrag ändern", "/zurueckziehen", "/stornieren"}
+		"Antrag ändern", "/zurueckziehen", "/stornieren", `value="wiederoeffnen"`}
 	zeigt := func(stand string, c *http.Client, wer string, soll ...string) {
 		t.Helper()
 		_, text := lade(t, c, h.URL+nr)
@@ -223,7 +223,7 @@ func TestSchaltflaechen(t *testing.T) {
 	zeigt("In Prüfung", anna, "Abrechner", alle[4], alle[5])
 	entscheide("abschliessen", "3", "")
 	zeigt("Geprüft", rene, "Reisender")
-	zeigt("Geprüft", anna, "Abrechner")
+	zeigt("Geprüft", anna, "Abrechner", alle[9])
 }
 
 // Eingaben erscheinen überall als Text, nie als HTML.

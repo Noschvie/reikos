@@ -296,6 +296,7 @@ type Wechsel struct {
 	Bemerkung string
 	// OhneBelege verlangt, dass es zur Reise keine Belege gibt.
 	OhneBelege  bool
+	Aenderungen []Aenderung
 	Nachrichten []Nachricht
 }
 

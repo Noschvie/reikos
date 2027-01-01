@@ -276,3 +276,54 @@ func TestStornieren(t *testing.T) {
 		t.Errorf("%+v", r)
 	}
 }
+
+// Nach dem Wiederöffnen fehlt die Reise in der Auswertung, bis sie erneut
+// geprüft ist. Der Verlauf hält alte und neue Erstattung fest.
+func TestWiederOeffnen(t *testing.T) {
+	ctx := t.Context()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	d := dienst(t, db)
+	rene, anna, otto := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner), benutzer(t, db, "otto", trip.Abrechner)
+	nr, beleg := bis(t, db, d, rene, anna, trip.Geprueft)
+	alt := lade(t, d, anna, nr).Erstattung()
+	summe := func(soll rules.Cent) {
+		t.Helper()
+		a, err := d.Auswertung(ctx, anna, "2027-01")
+		muss(t, err)
+		if a.Steuer.Summe.Betrag != soll {
+			t.Errorf("Auswertung: %s, erwartet %s", a.Steuer.Summe.Betrag, soll)
+		}
+	}
+	summe(alt)
+	if err := d.Entscheide(ctx, rene, nr, trip.Wiederoeffnen, 4, "Betrag falsch"); !errors.Is(err, trip.ErrVerboten) {
+		t.Errorf("als Reisender: %v", err)
+	}
+	muss(t, d.Entscheide(ctx, otto, nr, trip.Wiederoeffnen, 4, "Betrag falsch"))
+	summe(0)
+	if r := lade(t, d, anna, nr); !r.WiederGeoeffnet() || r.Verlauf[4].Bemerkung != "Betrag falsch" {
+		t.Errorf("%+v", r.Verlauf)
+	}
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Zurueckgeben, 5, "Bitte Betrag berichtigen"))
+	b := taxi(1500)
+	b.ID = beleg
+	muss(t, d.BelegAendern(ctx, rene, nr, b))
+	muss(t, d.ReicheEin(ctx, rene, nr, 7, ""))
+	r := lade(t, d, anna, nr)
+	g := r.Geaendert()
+	if len(g) != 2 || g[0] != (trip.Aenderung{Feld: "Geprüfte Erstattung", Alt: alt.String(), Neu: "offen"}) || g[1].Beleg != beleg {
+		t.Errorf("seit der Prüfung: %+v", g)
+	}
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Abschliessen, 8, ""))
+	neu := alt - 340
+	summe(neu)
+	soll := []trip.Aenderung{{Feld: "Geprüfte Erstattung", Alt: alt.String(), Neu: neu.String()}}
+	if r = lade(t, d, anna, nr); r.WiederGeoeffnet() || !reflect.DeepEqual(r.Verlauf[8].Aenderungen, soll) {
+		t.Errorf("%+v", r.Verlauf[8])
+	}
+
+	// Die eigene Abrechnung öffnet jemand anderer.
+	eigene, _ := bis(t, db, d, anna, otto, trip.Geprueft)
+	if err := d.Entscheide(ctx, anna, eigene, trip.Wiederoeffnen, 4, "weil"); !errors.Is(err, trip.ErrVerboten) {
+		t.Errorf("eigene Reise: %v", err)
+	}
+}

@@ -78,6 +78,8 @@ func (d *Dienst) meldungenZu(ctx context.Context, r Reise, w Wechsel) ([]Nachric
 	}
 	person := []string{r.Inhaber.Email}
 	switch {
+	case w.Nach == Eingereicht && w.Von == Geprueft:
+		return d.verfasse(person, "Abrechnung wieder geöffnet", "Deine geprüfte Abrechnung wird noch einmal geprüft. Du musst nur etwas tun, wenn du sie zurückbekommst.", r, w.Bemerkung), nil
 	case w.Nach == Eingereicht:
 		an, err := d.abrechner(ctx, r.Inhaber.ID)
 		return d.verfasse(an, "Abrechnung zu prüfen", "Eine Abrechnung wartet auf die Prüfung.", r, w.Bemerkung), err

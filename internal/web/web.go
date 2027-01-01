@@ -588,6 +588,7 @@ type reiseSeite struct {
 	Offen       bool // Belege können erfasst werden
 	Aendern     bool // eigener Antrag vor der Genehmigung, auch zum neu Senden
 	Entscheiden bool // die angemeldete Person ist am Zug
+	Oeffnen     bool // darf die abgeschlossene Prüfung wieder öffnen
 	Version     int
 	Fehlende    string
 	Zuletzt     *hinweis
@@ -627,6 +628,7 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		Offen:       re.Stand == trip.Genehmigt && trip.DarfBearbeiten(wer, re),
 		Aendern:     re.Stand != trip.Genehmigt && re.Stand.Aenderbar() && trip.DarfBearbeiten(wer, re),
 		Entscheiden: (re.Stand == trip.Beantragt || re.Stand == trip.Eingereicht) && trip.DarfEntscheiden(wer, re),
+		Oeffnen:     re.Stand == trip.Geprueft && trip.DarfEntscheiden(wer, re),
 		Fehlende:    strings.Join(re.Fehlende(), ", "),
 		Arten:       trip.Arten, Beispiele: s.Beispielbeleg != nil,
 	}

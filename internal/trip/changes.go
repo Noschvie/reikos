@@ -180,14 +180,33 @@ func tagesdatum(s string) string {
 	return t.Format("2.1.2006")
 }
 
-// Geaendert fasst zusammen, was sich seit der letzten Entscheidung über den
-// Antrag geändert hat, also seit der Genehmigung oder, solange der Antrag
-// wartet, seit der Ablehnung: je Feld der erste alte und der letzte neue Wert.
+// geprueft ist das Feld für die Erstattung, wie sie zuletzt geprüft wurde.
+const geprueft = "Geprüfte Erstattung"
+
+// bisherGeprueft ist die Erstattung vor dem letzten Wiederöffnen, sonst leer.
+func (r Reise) bisherGeprueft() string {
+	alt := ""
+	for i, e := range r.Verlauf {
+		if i > 0 && r.Verlauf[i-1].Nach == Geprueft && e.Nach == Eingereicht {
+			for _, a := range e.Aenderungen {
+				alt = a.Alt
+			}
+		}
+	}
+	return alt
+}
+
+// WiederGeoeffnet sagt, ob die Abrechnung schon einmal fertig geprüft war.
+func (r Reise) WiederGeoeffnet() bool { return r.Stand == Eingereicht && r.bisherGeprueft() != "" }
+
+// Geaendert fasst zusammen, was sich seit der letzten Entscheidung geändert
+// hat, also seit der Genehmigung, seit der abgeschlossenen Prüfung oder,
+// solange ein Antrag wartet, seit der Ablehnung: je Feld der erste alte und der letzte neue Wert.
 // Was wieder auf dem alten Wert steht, fehlt.
 func (r Reise) Geaendert() []Aenderung {
 	ab := 0
 	for i, e := range r.Verlauf {
-		if e.Nach == Abgelehnt || e.Nach == Genehmigt && i > 0 && r.Verlauf[i-1].Nach == Beantragt {
+		if e.Nach == Abgelehnt || e.Nach == Geprueft || e.Nach == Genehmigt && i > 0 && r.Verlauf[i-1].Nach == Beantragt {
 			ab = i + 1
 		}
 	}

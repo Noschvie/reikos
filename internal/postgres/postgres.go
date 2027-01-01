@@ -259,15 +259,19 @@ func (s *DB) Anlegen(ctx context.Context, r trip.Reise, melde func(string) []tri
 				return err
 			}
 		}
-		return vermerke(ctx, tx, id, r.Inhaber.ID, r.Stand, "")
+		return vermerke(ctx, tx, id, r.Inhaber.ID, r.Stand, "", nil)
 	})
 	return r.Nummer, err
 }
 
 func zeitOderNull(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: !t.IsZero()} }
 
-func vermerke(ctx context.Context, tx *sql.Tx, reiseID, benutzer int64, nach trip.Stand, bemerkung string) error {
-	_, err := tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung) VALUES ($1,$2,$3,$4)", reiseID, benutzer, nach, bemerkung)
+func vermerke(ctx context.Context, tx *sql.Tx, reiseID, benutzer int64, nach trip.Stand, bemerkung string, aenderungen []trip.Aenderung) error {
+	l, err := json.Marshal(append([]trip.Aenderung{}, aenderungen...)) // nie null
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung, aenderungen) VALUES ($1,$2,$3,$4,$5)", reiseID, benutzer, nach, bemerkung, string(l))
 	return err
 }
 
@@ -324,7 +328,7 @@ func (s *DB) Wechsle(ctx context.Context, nr string, w trip.Wechsel) error {
 		if err := inDenPostausgang(ctx, tx, w.Nachrichten); err != nil {
 			return err
 		}
-		return vermerke(ctx, tx, id, w.Person, w.Nach, w.Bemerkung)
+		return vermerke(ctx, tx, id, w.Person, w.Nach, w.Bemerkung, w.Aenderungen)
 	})
 }
 
@@ -339,7 +343,7 @@ func (s *DB) SteuerSpeichern(ctx context.Context, nr string, erlaubt trip.Stand,
 				return err
 			}
 		}
-		return vermerke(ctx, tx, id, a.Person, erlaubt, a.Vermerk)
+		return vermerke(ctx, tx, id, a.Person, erlaubt, a.Vermerk, nil)
 	})
 }
 
@@ -350,12 +354,7 @@ func (s *DB) geaendert(ctx context.Context, nr string, v *trip.Vermerk, f func(t
 		if err := f(tx, id); err != nil || len(v.Aenderungen) == 0 && v.Nach == "" {
 			return err
 		}
-		l, err := json.Marshal(append([]trip.Aenderung{}, v.Aenderungen...)) // nie null
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung, aenderungen) VALUES ($1,$2,$3,'',$4)", id, v.Person, cmp.Or(v.Nach, v.Stand), string(l))
-		if err != nil {
+		if err := vermerke(ctx, tx, id, v.Person, cmp.Or(v.Nach, v.Stand), "", v.Aenderungen); err != nil {
 			return err
 		}
 		return inDenPostausgang(ctx, tx, v.Nachrichten)

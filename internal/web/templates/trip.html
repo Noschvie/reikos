@@ -40,10 +40,17 @@
 <form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/entscheidung">
 <input type="hidden" name="version" value="{{.Version}}">
 <div class="feld"><label for="bemerkung">Bemerkung (nötig beim {{if .Wartet}}Ablehnen{{else}}Zurückgeben{{end}})</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
-{{with .Geaendert}}<div><b>Seit der {{if $.Wartet}}Ablehnung{{else}}Genehmigung{{end}} geändert</b>{{template "aenderungen" .}}</div>{{end}}
+{{with .Geaendert}}<div><b>Seit der {{if $.Wartet}}Ablehnung{{else if $.Reise.WiederGeoeffnet}}letzten Prüfung{{else}}Genehmigung{{end}} geändert</b>{{template "aenderungen" .}}</div>{{end}}
 {{if not .Wartet}}{{with .Steuer}}{{with .Hinweise}}<p class="klein"><a href="#steuer">Steuerliche Hinweise ansehen ({{len .}})</a></p>{{end}}{{end}}{{end}}
 <div class="zeile">{{if .Wartet}}<button class="knopf haupt" name="schritt" value="genehmigen">Genehmigen</button><button class="knopf" name="schritt" value="ablehnen">Ablehnen</button>{{else}}<button class="knopf haupt" name="schritt" value="abschliessen">Prüfung abschließen</button><button class="knopf" name="schritt" value="zurueckgeben">Zurückgeben</button>{{end}}</div>
 </form></section>{{end}}
+{{if .Oeffnen}}<section class="karte"><details><summary>Prüfung wieder öffnen</summary>
+<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/entscheidung">
+<input type="hidden" name="version" value="{{.Version}}">
+<p class="klein">Danach lassen sich steuerliche Angaben ändern oder die Abrechnung zurückgeben. Bis zum neuerlichen Abschluss fehlt die Reise in der Auswertung.</p>
+<div class="feld"><label for="grund">Grund</label><textarea id="grund" name="bemerkung" class="eingabe" rows="2" maxlength="1000" required></textarea></div>
+<div><button class="knopf" name="schritt" value="wiederoeffnen">Wieder öffnen</button></div>
+</form></details></section>{{end}}
 {{if .Offen}}{{with .Fehlende}}<div class="hinweis"><span><b>Noch kein Beleg:</b> {{.}}. Einreichen geht trotzdem, etwa wenn die Firma direkt bezahlt hat.</span></div>{{end}}{{end}}
 <section class="kacheln" aria-label="Beträge dieser Reise">
 {{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>

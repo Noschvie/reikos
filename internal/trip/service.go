@@ -236,10 +236,12 @@ const (
 	Ablehnen     Entscheidung = "ablehnen"
 	Zurueckgeben Entscheidung = "zurueckgeben"
 	Abschliessen Entscheidung = "abschliessen"
+	// Wiederoeffnen nimmt eine abgeschlossene Prüfung zurück.
+	Wiederoeffnen Entscheidung = "wiederoeffnen"
 )
 
-// Entscheide führt eine Entscheidung aus. Ablehnen und Zurückgeben brauchen
-// eine Begründung.
+// Entscheide führt eine Entscheidung aus. Ablehnen, Zurückgeben und
+// Wiederöffnen brauchen eine Begründung.
 func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entscheidung, version int, bemerkung string) error {
 	r, err := d.erlaubt(ctx, b, nr, DarfEntscheiden)
 	if err != nil {
@@ -255,10 +257,16 @@ func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entsch
 		w.Von, w.Nach = Eingereicht, Genehmigt
 	case Abschliessen:
 		w.Von, w.Nach = Eingereicht, Geprueft
+		if alt := r.bisherGeprueft(); alt != "" {
+			w.Aenderungen = []Aenderung{{Feld: geprueft, Alt: alt, Neu: r.Erstattung().String()}}
+		}
+	case Wiederoeffnen:
+		w.Von, w.Nach = Geprueft, Eingereicht
+		w.Aenderungen = []Aenderung{{Feld: geprueft, Alt: r.Erstattung().String(), Neu: "offen"}}
 	default:
 		return ErrNichtGefunden
 	}
-	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
+	if (e == Ablehnen || e == Zurueckgeben || e == Wiederoeffnen) && w.Bemerkung == "" {
 		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
 	}
 	return d.wechsle(ctx, r, w)
