@@ -104,6 +104,8 @@ func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, e
 		}
 	}
 	switch {
+	case slices.ContainsFunc(append([]string{a.Ziel, a.Zweck, a.Adresse}, orte(a)...), unlesbar):
+		return "", errUnlesbar
 	case a.Ziel == "" || zuLang(a.Ziel):
 		return "", fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
 	case !slices.Contains(Projekte, a.Projekt):
@@ -125,7 +127,19 @@ func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, e
 	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
 }
 
+func orte(a Antrag) (l []string) {
+	for _, w := range a.Weitere {
+		l = append(l, w.Ort)
+	}
+	return l
+}
+
 func zuLang(s string) bool { return utf8.RuneCountInString(s) > 200 }
+
+var errUnlesbar = fehler("Der Text enthält Zeichen, die sich nicht speichern lassen.")
+
+// unlesbar erkennt, was PostgreSQL als Text ablehnt.
+func unlesbar(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) }
 
 // Eigene liefert die Reisen der Person, die neueste zuerst.
 func (d *Dienst) Eigene(ctx context.Context, b Benutzer) ([]Reise, error) {
@@ -157,6 +171,9 @@ func (d *Dienst) ZuBearbeiten(ctx context.Context, b Benutzer) ([]Reise, error) 
 // Reise liefert eine Reise samt Belegen und Verlauf. Fremde Reisen sehen nur
 // Abrechner. Alle anderen erfahren nicht einmal, dass es sie gibt.
 func (d *Dienst) Reise(ctx context.Context, b Benutzer, nr string) (Reise, error) {
+	if unlesbar(nr) {
+		return Reise{}, ErrNichtGefunden
+	}
 	r, err := d.speicher.Reise(ctx, nr)
 	if err == nil && r.Inhaber.ID != b.ID && b.Rolle != Abrechner {
 		err = ErrNichtGefunden
@@ -218,6 +235,9 @@ func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entsch
 	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
 		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
 	}
+	if unlesbar(w.Bemerkung) {
+		return errUnlesbar
+	}
 	if utf8.RuneCountInString(w.Bemerkung) > 1000 {
 		return fehler("Die Bemerkung darf höchstens 1000 Zeichen haben.")
 	}
@@ -246,6 +266,8 @@ func pruefeBeleg(b *Beleg) error {
 		b.Name = Arten[i].Name
 	}
 	switch {
+	case unlesbar(b.Name):
+		return errUnlesbar
 	case zuLang(b.Name):
 		return fehler("Die Bezeichnung darf höchstens 200 Zeichen haben.")
 	case b.Betrag <= 0:
