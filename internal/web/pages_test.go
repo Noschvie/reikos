@@ -104,7 +104,7 @@ func TestAnmeldungAntworten(t *testing.T) {
 	}
 
 	for _, sicher := range []bool{false, true} {
-		for rolle, ziel := range map[trip.Rolle]string{trip.Reisender: "/reisen", trip.Abrechner: "/pruefung"} {
+		for rolle, ziel := range map[trip.Rolle]string{trip.Reisender: "/reisen", trip.Abrechner: "/uebersicht"} {
 			h := handler(antwort{p: auth.Person{Anbieter: "test", Kennung: "1", Name: "x", Rolle: rolle}}, sicher)
 			w := ruf(h, "POST", "/anmelden", daten)
 			if w.Code != http.StatusSeeOther || w.Header().Get("Location") != ziel || len(w.Result().Cookies()) != 1 {

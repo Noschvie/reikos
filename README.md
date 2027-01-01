@@ -58,12 +58,24 @@ docker compose up -d
 ### Testablauf
 
 1. **`reisender`:** **Neue Reise**, Zweck eintragen, im Tagesplan ein Essen anhaken, **Zur Genehmigung senden**.
-2. **`abrechner`:** unter **Prüfen** die Reise öffnen, **Genehmigen**.
+2. **`abrechner`:** Nach der Anmeldung erscheint die **Übersicht**. Unter **Anträge genehmigen** die Reise öffnen, **Genehmigen**.
 3. **`reisender`:** Reise öffnen, einen Beleg hinzufügen, **Abrechnung einreichen**. Belege lassen sich danach nicht mehr ändern oder löschen.
 4. **`abrechner`:** Reise öffnen, eine Bemerkung schreiben, **Zurückgeben**.
 5. **`reisender`:** Die Bemerkung steht oben. Beleg ändern, noch einmal einreichen.
 6. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
 7. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
+
+### Übersicht für Abrechner
+
+Sie zeigt nur Reisen der anderen, und nur solche, bei denen noch etwas zu tun ist:
+
+| Liste | Inhalt | Hervorgehoben |
+|---|---|---|
+| Anträge genehmigen | Der früheste Reisebeginn zuerst | Beginn binnen 7 Tagen oder schon vorbei |
+| Abrechnungen prüfen | Die am längsten wartende zuerst, mit Hinweis auf fehlende Belege | Steuerliche Frist am Einsatzort überschritten (5, 15 oder 183 Tage) |
+| Noch nicht eingereicht | Genehmigte Reisen, die vorbei sind, die älteste zuerst | |
+
+Eine Frist, bis wann genehmigt, eingereicht oder geprüft sein muss, ist nicht hinterlegt. Alle Reisen samt den erledigten stehen unter **Prüfen**.
 
 ### Auslandsreise testen
 

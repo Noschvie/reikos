@@ -14,6 +14,7 @@
 <header class="kopf"><div>
 <span class="marke"><img src="/static/logo.svg" width="22" height="22" alt=""><span class="nur-tisch">Reisekosten</span></span>
 {{if .Wer.ID}}<nav aria-label="Hauptmenü">
+{{if .Prueft}}<a href="/uebersicht"{{if eq .Seite "dashboard"}} aria-current="page"{{end}}>Übersicht</a>{{end}}
 <a href="/reisen"{{if eq .Seite "list"}} aria-current="page"{{end}}>Meine Reisen</a>
 <a href="/reisen/neu"{{if eq .Seite "new"}} aria-current="page"{{end}}>Neue Reise</a>
 {{if .Prueft}}<a href="/pruefung"{{if eq .Seite "review"}} aria-current="page"{{end}}>Prüfen</a>

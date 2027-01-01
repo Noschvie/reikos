@@ -197,7 +197,7 @@ func TestOhneAnmeldung(t *testing.T) {
 	h := server(t)
 	angemeldet := browser(t, h, "reisender") // legt die Beispielreisen an
 	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for _, a := range []string{"GET /", "GET /reisen", "GET /reisen/neu", "POST /reisen", "GET /pruefung", "GET /auswertung", "POST /reisen/R-2026-148/steuer", "GET /gibtsnicht",
+	for _, a := range []string{"GET /", "GET /reisen", "GET /reisen/neu", "POST /reisen", "GET /pruefung", "GET /uebersicht", "GET /auswertung", "POST /reisen/R-2026-148/steuer", "GET /gibtsnicht",
 		"GET /reisen/R-2026-148", "GET /reisen/R-2026-148/belege/1/datei", "POST /reisen/R-2026-148/belege", "POST /reisen/R-2026-148/belege/1",
 		"POST /reisen/R-2026-148/belege/1/loeschen", "POST /reisen/R-2026-148/beispielbeleg", "POST /reisen/R-2026-148/einreichen", "POST /reisen/R-2026-148/entscheidung"} {
 		art, pfad, _ := strings.Cut(a, " ")
