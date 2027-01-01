@@ -4,14 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/Noschvie/reikos/internal/anmeldung"
+	"github.com/Noschvie/reikos/internal/pgtest"
 	"github.com/Noschvie/reikos/internal/reise"
-	"github.com/Noschvie/reikos/internal/sqlite"
 )
 
 type pruefer map[string]anmeldung.Person
@@ -29,11 +28,7 @@ func rene() anmeldung.Person {
 
 func dienst(t *testing.T, p anmeldung.Pruefer) *anmeldung.Dienst {
 	t.Helper()
-	db, err := sqlite.Oeffne(filepath.Join(t.TempDir(), "a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	return anmeldung.NeuerDienst(p, db)
 }
 
@@ -82,12 +77,7 @@ func TestAbgelehnt(t *testing.T) {
 }
 
 func TestSitzungLaeuftAb(t *testing.T) {
-	dir := t.TempDir()
-	db, err := sqlite.Oeffne(filepath.Join(dir, "a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	ctx := context.Background()
 	b, err := db.BenutzerSpeichern(ctx, rene())
 	if err != nil {

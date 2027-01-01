@@ -2,39 +2,70 @@
 
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue)](LICENSE)
 
-Reisekosten nach österreichischen Regeln: Reise anlegen, genehmigen, Belege erfassen, einreichen. Ein einziges Programm in Go mit einer SQLite-Datei.
+Reisekosten nach österreichischen Regeln: Reise anlegen, genehmigen, Belege erfassen, einreichen, prüfen. Ein Programm in Go mit PostgreSQL, Anmeldung über LDAP.
 
-**Stand: Prototyp, nur für Testdaten.** Es gibt noch keine Anmeldung. Wer die Adresse erreicht, kann alles sehen, genehmigen und löschen. Nicht ins Internet stellen.
+**Stand: Prototyp, nur für Testdaten im internen Netz.** Passwörter und Belege werden ohne HTTPS unverschlüsselt übertragen.
 
 ## Starten mit Docker
 
 ```sh
-cp .env.example .env
-mkdir -p volumes/daten
+cp .env.example .env      # danach TEST_PASSWORD, LDAP_SECRET und DB_PASSWORD eintragen
+mkdir -p volumes/db volumes/ldap
 docker compose up -d --build
+docker compose ps
 ```
 
-Danach läuft die Anwendung unter `http://<server>:8080`. Der erste Bau dauert ein paar Minuten und braucht Internet.
+Danach läuft die Anwendung unter `http://<server>:8080`. Der erste Start dauert ein paar Minuten und braucht Internet.
 
-- Der Ordner `volumes/daten` muss dem Benutzer aus `.env` gehören (`USER_ID`, `GROUP_ID`, vorbelegt mit 1000). Sonst startet der Container nicht.
-- `PORT` ändert den Port. `BEISPIELE=nein` startet ohne die erfundenen Reisen und ohne den Knopf „Beispielbeleg hinzufügen“.
-- Neu beginnen: `docker compose down`, den Inhalt von `volumes/daten` löschen, wieder starten.
-- Sichern: `docker compose stop`, den Ordner `volumes/daten` kopieren, `docker compose start`.
+Zwei Testbenutzer sind vorbereitet, beide mit dem Passwort aus `TEST_PASSWORD`:
+
+| Benutzername | Rechte |
+|---|---|
+| `reisender` | Eigene Reisen anlegen, Belege erfassen, einreichen. Sieht keine fremden Reisen |
+| `abrechner` | Zusätzlich alle Reisen der anderen sehen, genehmigen, ablehnen, prüfen und zurückgeben. Nie die eigenen (Vier-Augen-Prinzip) |
+
+Für beide gleichzeitig ein zweites Browserprofil oder ein privates Fenster verwenden. **Zuerst als `reisender` anmelden:** Dabei entstehen drei erfundene Reisen. `BEISPIELE=nein` in der `.env` schaltet das ab.
+
+- Die Ordner unter `volumes` müssen dem Benutzer aus `.env` gehören (`USER_ID`, `GROUP_ID`, vorbelegt mit 1000).
+- `TEST_PASSWORD` ändern: Wert in der `.env` ändern, dann `docker compose down` und `docker compose up -d`. `LDAP_SECRET` und `DB_PASSWORD` nach dem ersten Start nicht mehr ändern.
+- Scheitert der Start an `ldap` oder `ldap-users`, zeigt `docker compose logs ldap ldap-users` den Grund. Meist ist `TEST_PASSWORD` zu kurz oder besteht nur aus Ziffern.
+- Neu beginnen: `docker compose down`, `mv volumes volumes-alt`, `mkdir -p volumes/db volumes/ldap`, wieder starten.
+- Sichern: `docker compose exec db pg_dump -U reikos reikos > sicherung.sql`. Den Ordner `volumes/db` nicht im laufenden Betrieb kopieren.
+
+### Testablauf
+
+1. **`reisender`:** **Neue Reise**, Zweck eintragen, im Tagesplan ein Essen anhaken, **Zur Genehmigung senden**.
+2. **`abrechner`:** unter **Prüfen** die Reise öffnen, **Genehmigen**.
+3. **`reisender`:** Reise öffnen, einen Beleg hinzufügen, **Abrechnung einreichen**. Belege lassen sich danach nicht mehr ändern oder löschen.
+4. **`abrechner`:** Reise öffnen, eine Bemerkung schreiben, **Zurückgeben**.
+5. **`reisender`:** Die Bemerkung steht oben. Beleg ändern, noch einmal einreichen.
+6. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
+7. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
+
+## Anmeldung
+
+Die Rolle kommt aus den LDAP-Gruppen (`LDAP_GRUPPE_REISENDE`, `LDAP_GRUPPE_ABRECHNER`) und wird bei jeder Anmeldung neu gelesen. Wer in keiner der beiden Gruppen ist, kommt nicht hinein. Konten hängen an der festen Kennung im Verzeichnis (`entryUUID`), nicht an Name oder E-Mail-Adresse. Eine Sitzung gilt 12 Stunden. Nach zehn Fehlversuchen ist ein Benutzername bis zu fünf Minuten gesperrt.
+
+Für ein anderes Verzeichnis die Werte `LDAP_…` in der `compose.yml` anpassen und `ldaps://` verwenden. Läuft reikos hinter HTTPS, zusätzlich `HTTPS: ja` setzen, dann überträgt der Browser das Sitzungscookie nur verschlüsselt. Ein weiterer Weg wie OIDC schließt in `internal/anmeldung` an `Starte` an.
 
 ## Entwickeln
 
-Nötig ist Go 1.27, ein C-Compiler nicht.
+Nötig ist Go 1.27. Die Tests brauchen ein PostgreSQL und legen darin eigene Schemas an:
 
 ```sh
-go run ./cmd/reikos -beispiele   # http://127.0.0.1:8080
+docker run -d --rm --name reikos-test -p 127.0.0.1:5433:5432 -e POSTGRES_PASSWORD=test postgres:18
+export TEST_DATENBANK='postgres://postgres:test@127.0.0.1:5433/postgres?sslmode=disable'
 go vet ./... && go test ./...
 ```
+
+Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf GitHub immer.
 
 | Ordner | Aufgabe |
 |---|---|
 | `internal/regeln` | Taggeld, Nächtigungsgeld, Kilometergeld. Sätze mit Gültigkeitsdatum in `saetze.json` |
-| `internal/reise` | Ablauf und Prüfungen, Schnittstelle `Speicher` |
-| `internal/sqlite` | Speicherung, Datenbankversionen |
+| `internal/reise` | Ablauf, Rechte und Prüfungen, Schnittstelle `Speicher` |
+| `internal/anmeldung` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
+| `internal/postgres` | Speicherung. Migrationen in `schritte/`, sie laufen beim Start |
 | `internal/web` | Oberfläche (HTML vom Server, wenig JavaScript ohne Framework) |
 | `internal/beispiel` | Erfundene Reisen und Belege |
 
@@ -59,13 +90,15 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft.
 - Kein steuerpflichtiger Anteil, keine Vorsteuer aus Taggeldern, keine Jahresgrenze und keine Mitfahrenden beim Kilometergeld.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
-- Nach dem Absenden ist eine Reise nicht mehr änderbar. Ablehnen, Prüfen, Buchen, Export und Vorschüsse fehlen.
+- Nach dem Absenden ist eine Reise nicht mehr änderbar. Buchen, Auszahlen, Export und Vorschüsse fehlen.
 - Vier Zielorte und drei Projekte sind fest eingetragen (`internal/reise/reise.go`).
+- Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
+- Keine Verwaltung, keine Vertretung, keine Benachrichtigung per E-Mail.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.
 
 ## Fremde Bestandteile
 
-Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LIZENZ.txt`), der SQLite-Treiber `modernc.org/sqlite` unter einer BSD-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
+Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LIZENZ.txt`), die Go-Module `pgx` und `go-ldap` unter der MIT-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
 
 ## Lizenz
 

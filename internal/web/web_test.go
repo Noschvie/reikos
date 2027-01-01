@@ -10,16 +10,15 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Noschvie/reikos/internal/anmeldung"
 	"github.com/Noschvie/reikos/internal/beispiel"
+	"github.com/Noschvie/reikos/internal/pgtest"
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
-	"github.com/Noschvie/reikos/internal/sqlite"
 )
 
 // pruefer kennt zwei Personen mit demselben Passwort.
@@ -38,10 +37,7 @@ func (pruefer) Pruefe(_ context.Context, name, passwort string) (anmeldung.Perso
 
 func server(t *testing.T) *httptest.Server {
 	t.Helper()
-	db, err := sqlite.Oeffne(filepath.Join(t.TempDir(), "a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	werk, err := regeln.NeuOesterreich()
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +54,7 @@ func server(t *testing.T) *httptest.Server {
 			return beispiel.Taxi(ctx, d, b, nr)
 		}}
 	h := httptest.NewServer(s.Handler())
-	t.Cleanup(func() { h.Close(); db.Close() })
+	t.Cleanup(func() { h.Close() })
 	return h
 }
 

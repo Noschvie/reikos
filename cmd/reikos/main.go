@@ -17,15 +17,15 @@ import (
 
 	"github.com/Noschvie/reikos/internal/anmeldung"
 	"github.com/Noschvie/reikos/internal/beispiel"
+	"github.com/Noschvie/reikos/internal/postgres"
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
-	"github.com/Noschvie/reikos/internal/sqlite"
 	"github.com/Noschvie/reikos/internal/web"
 )
 
 func main() {
 	adresse := flag.String("adresse", cmp.Or(os.Getenv("ADRESSE"), "127.0.0.1:8080"), "Adresse des Webservers (ADRESSE)")
-	datenbank := flag.String("datenbank", cmp.Or(os.Getenv("DATENBANK"), "reikos.db"), "Datenbankdatei (DATENBANK)")
+	datenbank := flag.String("datenbank", "", "Adresse der Datenbank, sonst gelten PGHOST, PGUSER, PGPASSWORD und PGDATABASE")
 	beispiele := flag.Bool("beispiele", os.Getenv("BEISPIELE") == "ja", "erfundene Reisen bei der ersten Anmeldung anlegen (BEISPIELE=ja)")
 	gesund := flag.String("gesund", "", "nur prüfen, ob unter dieser URL ein Server antwortet")
 	flag.Parse()
@@ -93,7 +93,7 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
-	db, err := sqlite.Oeffne(datenbank)
+	db, err := postgres.Oeffne(ctx, datenbank)
 	if err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func starte(adresse, datenbank string, beispiele bool) error {
 		defer ab()
 		ende <- h.Shutdown(frist)
 	}()
-	slog.Info("Reisekosten läuft", "adresse", adresse, "datenbank", datenbank)
+	slog.Info("Reisekosten läuft", "adresse", adresse)
 	if err := h.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

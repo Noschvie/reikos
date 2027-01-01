@@ -7,7 +7,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /reikos ./cmd/reikos
 
 FROM scratch
 COPY --from=bau /reikos /reikos
-ENV ADRESSE=:8080 DATENBANK=/daten/reikos.db
+ENV ADRESSE=:8080
 EXPOSE 8080
 USER 1000:1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD ["/reikos", "-gesund", "http://127.0.0.1:8080/gesund"]

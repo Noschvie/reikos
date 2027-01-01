@@ -1,31 +1,22 @@
-package sqlite_test
+package postgres_test
 
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Noschvie/reikos/internal/anmeldung"
+	"github.com/Noschvie/reikos/internal/pgtest"
+	"github.com/Noschvie/reikos/internal/postgres"
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
-	"github.com/Noschvie/reikos/internal/sqlite"
 )
 
 var png = []byte("\x89PNG\r\n\x1a\nrest")
-
-func oeffne(t *testing.T, pfad string) *sqlite.DB {
-	t.Helper()
-	db, err := sqlite.Oeffne(pfad)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
 
 func muss(t *testing.T, err error) {
 	t.Helper()
@@ -40,14 +31,14 @@ func antrag() reise.Antrag {
 		Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel, Essen: map[string]regeln.Essen{"2027-01-19": {Mittag: true}}}
 }
 
-func benutzer(t *testing.T, db *sqlite.DB, kennung string, rolle reise.Rolle) reise.Benutzer {
+func benutzer(t *testing.T, db *postgres.DB, kennung string, rolle reise.Rolle) reise.Benutzer {
 	t.Helper()
 	b, err := db.BenutzerSpeichern(context.Background(), anmeldung.Person{Anbieter: "test", Kennung: kennung, Name: kennung, Rolle: rolle})
 	muss(t, err)
 	return b
 }
 
-func dienst(t *testing.T, db *sqlite.DB) *reise.Dienst {
+func dienst(t *testing.T, db *postgres.DB) *reise.Dienst {
 	t.Helper()
 	o, err := regeln.NeuOesterreich()
 	muss(t, err)
@@ -56,8 +47,8 @@ func dienst(t *testing.T, db *sqlite.DB) *reise.Dienst {
 
 func TestAblauf(t *testing.T) {
 	ctx := context.Background()
-	pfad := filepath.Join(t.TempDir(), "mit leer?zeichen.db")
-	db := oeffne(t, pfad)
+	adresse := pgtest.Adresse(t)
+	db := pgtest.Oeffne(t, adresse)
 	d := dienst(t, db)
 	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
 
@@ -83,7 +74,7 @@ func TestAblauf(t *testing.T) {
 
 	// Nach dem Neustart muss alles noch da sein.
 	db.Close()
-	d = dienst(t, oeffne(t, pfad))
+	d = dienst(t, pgtest.Oeffne(t, adresse))
 	r, err := d.Reise(ctx, rene, nr)
 	muss(t, err)
 	if r.Berechnung.Taggeld != 3000+1500+3000 || r.Erstattung() != 7500+2000 {
@@ -145,7 +136,7 @@ func TestAblauf(t *testing.T) {
 // TestRechte prüft jede Aktion für jede Art von Person.
 func TestRechte(t *testing.T) {
 	ctx := context.Background()
-	db := oeffne(t, filepath.Join(t.TempDir(), "a.db"))
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
 	rene, fremd := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "fremd", reise.Reisender)
 	anna, otto := benutzer(t, db, "anna", reise.Abrechner), benutzer(t, db, "otto", reise.Abrechner)
@@ -245,7 +236,7 @@ func TestRechte(t *testing.T) {
 
 func TestBelegGehoertZurReise(t *testing.T) {
 	ctx := context.Background()
-	db := oeffne(t, filepath.Join(t.TempDir(), "a.db"))
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
 	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
 	var nr [2]string
@@ -269,7 +260,7 @@ func TestBelegGehoertZurReise(t *testing.T) {
 // Eine Änderung der Sätze darf beantragte Reisen nicht verändern.
 func TestBerechnungBleibtFest(t *testing.T) {
 	ctx := context.Background()
-	db := oeffne(t, filepath.Join(t.TempDir(), "a.db"))
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
 	nr, err := dienst(t, db).Beantrage(ctx, rene, antrag())
 	muss(t, err)
@@ -291,7 +282,7 @@ func (anderesRegelwerk) Berechne(regeln.Anfrage) (regeln.Ergebnis, error) {
 }
 
 func TestNummernGleichzeitig(t *testing.T) {
-	db := oeffne(t, filepath.Join(t.TempDir(), "a.db"))
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d, rene := dienst(t, db), benutzer(t, db, "rene", reise.Reisender)
 	var wg sync.WaitGroup
 	for range 20 {
@@ -310,7 +301,7 @@ func TestNummernGleichzeitig(t *testing.T) {
 }
 
 func TestPflichtangaben(t *testing.T) {
-	db := oeffne(t, filepath.Join(t.TempDir(), "a.db"))
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d, rene := dienst(t, db), benutzer(t, db, "rene", reise.Reisender)
 	for name, aendere := range map[string]func(*reise.Antrag){
 		"Zweck leer":           func(a *reise.Antrag) { a.Zweck = "  " },
@@ -338,4 +329,80 @@ func TestUmsatzsteuer(t *testing.T) {
 			t.Errorf("%+v: %s", f, got)
 		}
 	}
+}
+
+// Kein Beleg darf nach dem Einreichen noch dazukommen, auch nicht gleichzeitig.
+func TestEinreichenGleichzeitigMitBeleg(t *testing.T) {
+	ctx := context.Background()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	d := dienst(t, db)
+	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	for range 10 {
+		nr, err := d.Beantrage(ctx, rene, antrag())
+		muss(t, err)
+		muss(t, d.Entscheide(ctx, anna, nr, reise.Genehmigen, 1, ""))
+		var wg sync.WaitGroup
+		var gespeichert atomic.Int32
+		for range 6 {
+			wg.Go(func() {
+				_, err := d.BelegHinzufuegen(ctx, rene, nr, reise.Beleg{Art: reise.ArtTaxi, Betrag: 100}, png)
+				if err == nil {
+					gespeichert.Add(1)
+				} else if !errors.Is(err, reise.ErrStand) {
+					t.Error(err)
+				}
+			})
+		}
+		muss(t, d.ReicheEin(ctx, rene, nr, 2))
+		beim, err := d.Reise(ctx, rene, nr)
+		muss(t, err)
+		wg.Wait()
+		danach, err := d.Reise(ctx, rene, nr)
+		muss(t, err)
+		if len(beim.Belege) != len(danach.Belege) || len(danach.Belege) != int(gespeichert.Load()) {
+			t.Errorf("beim Einreichen %d Belege, danach %d, gespeichert %d", len(beim.Belege), len(danach.Belege), gespeichert.Load())
+		}
+	}
+}
+
+// Von zwei gleichzeitigen Entscheidungen gilt nur eine.
+func TestEntscheidungGleichzeitig(t *testing.T) {
+	ctx := context.Background()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	d := dienst(t, db)
+	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	nr, err := d.Beantrage(ctx, rene, antrag())
+	muss(t, err)
+	var wg sync.WaitGroup
+	var erfolge atomic.Int32
+	for _, e := range []reise.Entscheidung{reise.Genehmigen, reise.Ablehnen, reise.Genehmigen, reise.Ablehnen} {
+		wg.Go(func() {
+			if err := d.Entscheide(ctx, anna, nr, e, 1, "weil"); err == nil {
+				erfolge.Add(1)
+			} else if !errors.Is(err, reise.ErrStand) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if erfolge.Load() != 1 {
+		t.Errorf("%d Entscheidungen angenommen", erfolge.Load())
+	}
+}
+
+// Mehrere Server dürfen gleichzeitig starten.
+func TestMigrationGleichzeitig(t *testing.T) {
+	adresse := pgtest.Adresse(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			db, err := postgres.Oeffne(context.Background(), adresse)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			db.Close()
+		})
+	}
+	wg.Wait()
 }

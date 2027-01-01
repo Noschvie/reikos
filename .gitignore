@@ -1,6 +1,3 @@
 /.env
 /volumes/
 /reikos
-*.db
-*.db-shm
-*.db-wal

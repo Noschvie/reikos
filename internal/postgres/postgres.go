@@ -1,0 +1,322 @@
+// Package postgres speichert Benutzer, Reisen und Belege in PostgreSQL.
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib" // Treiber "pgx"
+
+	"github.com/Noschvie/reikos/internal/reise"
+)
+
+// schritte sind die Migrationen in der Reihenfolge ihrer Namen. Neue Dateien
+// nur hinten anfügen, ausgelieferte nie ändern.
+//
+//go:embed schritte/*.sql
+var schritte embed.FS
+
+// Schlüssel der Sperren, die nur diese Anwendung verwendet.
+const (
+	sperreMigration = 0x7265696b01
+	sperreNummer    = 0x7265696b02
+)
+
+// DB erfüllt reise.Speicher und anmeldung.Speicher.
+type DB struct{ db *sql.DB }
+
+var _ reise.Speicher = (*DB)(nil)
+
+// Oeffne verbindet sich und bringt das Schema auf den aktuellen Stand. Was in
+// der Adresse fehlt, kommt aus den üblichen Variablen wie PGHOST.
+func Oeffne(ctx context.Context, adresse string) (*DB, error) {
+	db, err := sql.Open("pgx", adresse)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(time.Hour)
+	s := &DB{db}
+	if err := s.migriere(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("Datenbank: %w", err)
+	}
+	return s, nil
+}
+
+// Close schließt alle Verbindungen.
+func (s *DB) Close() error { return s.db.Close() }
+
+// Ping prüft, ob die Datenbank antwortet.
+func (s *DB) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+
+// tx führt f in einer Transaktion aus.
+func (s *DB) tx(ctx context.Context, f func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// migriere führt fehlende Schritte aus: alle oder keinen. Die Sperre hält
+// einen zweiten, gleichzeitig startenden Server so lange auf.
+func (s *DB) migriere(ctx context.Context) error {
+	dateien, err := fs.Glob(schritte, "schritte/*.sql")
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", sperreMigration); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS schritte (nummer integer PRIMARY KEY, zeit timestamptz NOT NULL DEFAULT now())"); err != nil {
+			return err
+		}
+		var fertig int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM schritte").Scan(&fertig); err != nil {
+			return err
+		}
+		if fertig > len(dateien) {
+			return fmt.Errorf("Schema %d ist neuer als dieses Programm", fertig)
+		}
+		for i, name := range dateien[fertig:] {
+			b, err := schritte.ReadFile(name)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, string(b)); err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO schritte (nummer) VALUES ($1)", fertig+i+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+const spalten = `SELECT r.nummer, r.stand, r.ziel, r.projekt, r.zweck, r.adresse, r.von, r.bis, r.fahrt, r.kilometer, r.naechtigung, r.berechnung, b.id, b.name, b.rolle
+	FROM reisen r JOIN benutzer b ON b.id = r.inhaber`
+
+func lies(zeile interface{ Scan(...any) error }) (reise.Reise, error) {
+	var r reise.Reise
+	var ber []byte
+	err := zeile.Scan(&r.Nummer, &r.Stand, &r.Ziel, &r.Projekt, &r.Zweck, &r.Adresse, &r.Von, &r.Bis, &r.Antrag.Fahrt, &r.Kilometer, &r.Antrag.Naechtigung, &ber,
+		&r.Inhaber.ID, &r.Inhaber.Name, &r.Inhaber.Rolle)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, reise.ErrNichtGefunden
+	}
+	if err != nil {
+		return r, err
+	}
+	return r, json.Unmarshal(ber, &r.Berechnung)
+}
+
+// Reisen liefert alle Reisen, die zuletzt angelegte zuerst.
+func (s *DB) Reisen(ctx context.Context) ([]reise.Reise, error) {
+	zeilen, err := s.db.QueryContext(ctx, spalten+" ORDER BY r.id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer zeilen.Close()
+	var liste []reise.Reise
+	for zeilen.Next() {
+		r, err := lies(zeilen)
+		if err != nil {
+			return nil, err
+		}
+		liste = append(liste, r)
+	}
+	if err := zeilen.Err(); err != nil {
+		return nil, err
+	}
+	belege, err := s.belege(ctx, "")
+	for i := range liste {
+		liste[i].Belege = belege[liste[i].Nummer]
+	}
+	return liste, err
+}
+
+// Reise liefert eine Reise samt Belegen und Verlauf.
+func (s *DB) Reise(ctx context.Context, nr string) (reise.Reise, error) {
+	r, err := lies(s.db.QueryRowContext(ctx, spalten+" WHERE r.nummer = $1", nr))
+	if err != nil {
+		return r, err
+	}
+	// Den Verlauf zuerst: Ändert sich danach etwas, ist die Version veraltet
+	// und eine Entscheidung auf dieser Grundlage wird abgelehnt.
+	if r.Verlauf, err = s.verlauf(ctx, nr); err != nil {
+		return r, err
+	}
+	b, err := s.belege(ctx, nr)
+	r.Belege = b[nr]
+	return r, err
+}
+
+func (s *DB) verlauf(ctx context.Context, nr string) ([]reise.Eintrag, error) {
+	zeilen, err := s.db.QueryContext(ctx, `SELECT v.zeit, b.name, v.nach, v.bemerkung FROM verlauf v
+		JOIN reisen r ON r.id = v.reise JOIN benutzer b ON b.id = v.benutzer WHERE r.nummer = $1 ORDER BY v.id`, nr)
+	if err != nil {
+		return nil, err
+	}
+	defer zeilen.Close()
+	var l []reise.Eintrag
+	for zeilen.Next() {
+		var e reise.Eintrag
+		if err := zeilen.Scan(&e.Zeit, &e.Person, &e.Nach, &e.Bemerkung); err != nil {
+			return nil, err
+		}
+		l = append(l, e)
+	}
+	return l, zeilen.Err()
+}
+
+// belege liest die Belege einer Reise oder, bei leerer Nummer, aller Reisen.
+func (s *DB) belege(ctx context.Context, nr string) (map[string][]reise.Beleg, error) {
+	zeilen, err := s.db.QueryContext(ctx, `SELECT r.nummer, b.id, b.art, b.name, b.betrag, b.steuer, b.typ
+		FROM belege b JOIN reisen r ON r.id = b.reise WHERE $1 = '' OR r.nummer = $1 ORDER BY b.id`, nr)
+	if err != nil {
+		return nil, err
+	}
+	defer zeilen.Close()
+	m := map[string][]reise.Beleg{}
+	for zeilen.Next() {
+		var n string
+		var b reise.Beleg
+		if err := zeilen.Scan(&n, &b.ID, &b.Art, &b.Name, &b.Betrag, &b.Steuer, &b.Typ); err != nil {
+			return nil, err
+		}
+		m[n] = append(m[n], b)
+	}
+	return m, zeilen.Err()
+}
+
+// Anlegen speichert eine neue Reise.
+func (s *DB) Anlegen(ctx context.Context, r reise.Reise) (string, error) {
+	ber, err := json.Marshal(r.Berechnung)
+	if err != nil {
+		return "", err
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		if r.Nummer == "" {
+			// Ohne Sperre bekämen gleichzeitige Anträge dieselbe Nummer.
+			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", sperreNummer); err != nil {
+				return err
+			}
+			vorsatz := fmt.Sprintf("R-%d-", r.Von.Year())
+			var letzte int
+			if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(substr(nummer, 8)::integer), 0) FROM reisen WHERE starts_with(nummer, $1)", vorsatz).Scan(&letzte); err != nil {
+				return err
+			}
+			r.Nummer = fmt.Sprintf("%s%03d", vorsatz, letzte+1)
+		}
+		var id int64
+		if err := tx.QueryRowContext(ctx, `INSERT INTO reisen (nummer, inhaber, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, r.Nummer, r.Inhaber.ID, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
+			r.Von, r.Bis, r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber)).Scan(&id); err != nil {
+			return err
+		}
+		return vermerke(ctx, tx, id, r.Inhaber.ID, r.Stand, "")
+	})
+	return r.Nummer, err
+}
+
+func vermerke(ctx context.Context, tx *sql.Tx, reiseID, benutzer int64, nach reise.Stand, bemerkung string) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung) VALUES ($1,$2,$3,$4)", reiseID, benutzer, nach, bemerkung)
+	return err
+}
+
+// gesperrt führt f aus, wenn die Reise im erwarteten Stand ist. Die Zeile
+// bleibt bis zum Ende gesperrt, damit niemand dazwischen den Stand wechselt.
+func (s *DB) gesperrt(ctx context.Context, nr string, erwartet reise.Stand, f func(tx *sql.Tx, id int64) error) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var id int64
+		var stand reise.Stand
+		err := tx.QueryRowContext(ctx, "SELECT id, stand FROM reisen WHERE nummer = $1 FOR UPDATE", nr).Scan(&id, &stand)
+		if errors.Is(err, sql.ErrNoRows) {
+			return reise.ErrNichtGefunden
+		}
+		if err != nil {
+			return err
+		}
+		if stand != erwartet {
+			return reise.ErrStand
+		}
+		return f(tx, id)
+	})
+}
+
+// Wechsle ändert den Stand nur, wenn Stand und Verlauf noch so sind wie
+// erwartet, und vermerkt den Schritt.
+func (s *DB) Wechsle(ctx context.Context, nr string, w reise.Wechsel) error {
+	return s.gesperrt(ctx, nr, w.Von, func(tx *sql.Tx, id int64) error {
+		var version int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM verlauf WHERE reise = $1", id).Scan(&version); err != nil {
+			return err
+		}
+		if version != w.Version {
+			return reise.ErrStand
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE reisen SET stand = $1 WHERE id = $2", w.Nach, id); err != nil {
+			return err
+		}
+		return vermerke(ctx, tx, id, w.Person, w.Nach, w.Bemerkung)
+	})
+}
+
+// BelegAnlegen speichert einen Beleg samt Datei.
+func (s *DB) BelegAnlegen(ctx context.Context, nr string, erlaubt reise.Stand, b reise.Beleg, datei []byte) (int64, error) {
+	var neu int64
+	err := s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
+		return tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, steuer, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
+			id, b.Art, b.Name, b.Betrag, b.Steuer, b.Typ, datei).Scan(&neu)
+	})
+	return neu, err
+}
+
+// BelegAendern ändert die Angaben zu einem Beleg.
+func (s *DB) BelegAendern(ctx context.Context, nr string, erlaubt reise.Stand, b reise.Beleg) error {
+	return s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
+		return getroffen(tx.ExecContext(ctx, "UPDATE belege SET art = $1, name = $2, betrag = $3, steuer = $4 WHERE id = $5 AND reise = $6",
+			b.Art, b.Name, b.Betrag, b.Steuer, b.ID, id))
+	})
+}
+
+// BelegLoeschen entfernt einen Beleg.
+func (s *DB) BelegLoeschen(ctx context.Context, nr string, erlaubt reise.Stand, beleg int64) error {
+	return s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
+		return getroffen(tx.ExecContext(ctx, "DELETE FROM belege WHERE id = $1 AND reise = $2", beleg, id))
+	})
+}
+
+func getroffen(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return reise.ErrNichtGefunden
+}
+
+// BelegDatei liefert Typ und Inhalt eines Belegs dieser Reise.
+func (s *DB) BelegDatei(ctx context.Context, nr string, id int64) (typ string, datei []byte, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT b.typ, b.datei FROM belege b JOIN reisen r ON r.id = b.reise
+		WHERE r.nummer = $1 AND b.id = $2`, nr, id).Scan(&typ, &datei)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = reise.ErrNichtGefunden
+	}
+	return typ, datei, err
+}
