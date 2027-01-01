@@ -10,8 +10,7 @@ x-bind: &bind
 
 services:
   reikos:
-    build: .
-    image: reikos:lokal
+    image: ghcr.io/noschvie/reikos:${IMAGE_TAG:-latest}
     user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
     environment:
       BEISPIELE: "${BEISPIELE:-ja}"
