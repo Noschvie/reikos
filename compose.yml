@@ -1,0 +1,18 @@
+services:
+  reikos:
+    build: .
+    image: reikos:lokal
+    user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
+    environment:
+      BEISPIELE: "${BEISPIELE:-ja}"
+      TMPDIR: /tmp
+    ports:
+      - "${PORT:-8080}:8080"
+    volumes:
+      - ./volumes/daten:/daten
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped

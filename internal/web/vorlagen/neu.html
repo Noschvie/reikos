@@ -1,0 +1,67 @@
+{{define "inhalt"}}
+<form id="antrag" class="seite-form" method="post" action="/reisen" novalidate>
+{{template "titel" .}}
+{{template "meldung" .}}
+{{template "kacheln" .}}
+<div class="zwei">
+<section class="karte">
+<h2>Ziel und Zweck</h2>
+<div class="halb">
+<div class="feld"><label for="ziel">Zielort</label><select id="ziel" name="ziel" class="eingabe">{{range .Ziele}}<option value="{{.Ort}}" data-km="{{.Kilometer}}"{{if .Ausland}} data-ausland{{end}}{{if eq .Ort $.Antrag.Ziel}} selected{{end}}>{{.Ort}}, {{.LandName}}</option>{{end}}</select></div>
+<div class="feld"><label for="projekt">Projekt</label><select id="projekt" name="projekt" class="eingabe">{{range .Projekte}}<option{{if eq . $.Antrag.Projekt}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+</div>
+<div class="feld"><label for="zweck">Reisezweck</label><input id="zweck" name="zweck" class="eingabe" maxlength="200" value="{{.Antrag.Zweck}}" placeholder="z. B. Workshop beim Kunden"></div>
+<div class="hinweis nur-ausland"><span><b>A1-Bescheinigung nötig.</b> Für Reisen in die EU braucht die Personalabteilung die Adresse am Zielort.</span></div>
+<div class="feld nur-ausland"><label for="adresse">Name und Adresse am Zielort</label><input id="adresse" name="adresse" class="eingabe" maxlength="200" value="{{.Antrag.Adresse}}" placeholder="Firma, Straße, PLZ und Ort"></div>
+</section>
+
+<section class="karte">
+<h2>Hin und zurück</h2>
+<div class="halb">
+<div class="feld"><label for="von-tag">Abfahrt in Wien</label><div class="datum"><input id="von-tag" name="von_tag" class="eingabe" type="date" value="{{tag .Antrag.Von}}"><input id="von-zeit" name="von_zeit" class="eingabe" type="time" aria-label="Uhrzeit der Abfahrt" value="{{uhr .Antrag.Von}}"></div></div>
+<div class="feld"><label for="bis-tag">Rückkehr nach Wien</label><div class="datum"><input id="bis-tag" name="bis_tag" class="eingabe" type="date" value="{{tag .Antrag.Bis}}"><input id="bis-zeit" name="bis_zeit" class="eingabe" type="time" aria-label="Uhrzeit der Rückkehr" value="{{uhr .Antrag.Bis}}"></div></div>
+</div>
+<div class="halb">
+<fieldset class="feld"><legend>Verkehrsmittel</legend><div class="wahl">{{range .Fahrten}}<label><input type="radio" id="fahrt-{{.Wert}}" name="fahrt" value="{{.Wert}}"{{if .Gewaehlt}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div></fieldset>
+<div class="feld nur-auto"><label for="kilometer">Kilometer hin und zurück</label><input id="kilometer" name="kilometer" class="eingabe" type="number" min="1" max="5000" value="{{.Antrag.Kilometer}}"></div>
+</div>
+</section>
+</div>
+
+<section class="karte plan">
+<div class="plankopf">
+<div><h2>Tagesplan</h2><p class="klein">Je angefangener Stunde ein Zwölftel. Gestellte Essen hier anhaken.</p></div>
+<div class="zeile"><span class="name" id="nacht-name">Nächtigung</span><div class="wahl" role="radiogroup" aria-labelledby="nacht-name">{{range .Naechtigungen}}<label><input type="radio" id="nacht-{{.Wert}}" name="naechtigung" value="{{.Wert}}"{{if .Gewaehlt}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div></div>
+</div>
+<div class="tag achse" aria-hidden="true"><span></span><span class="klein"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></span></div>
+{{template "tage" .}}
+</section>
+<div class="nur-handy aktionen"><button class="knopf haupt">Zur Genehmigung senden</button><a class="knopf" href="/reisen">Abbrechen</a></div>
+</form>
+{{end}}
+
+{{define "vorschau"}}{{template "titel" .}}{{template "meldung" .}}{{template "kacheln" .}}{{if .Gerechnet}}{{template "tage" .}}{{end}}{{end}}
+
+{{define "titel"}}<div class="titel" id="titel">
+<div>
+<div class="klein"><a href="/reisen">Meine Reisen</a> / Neue Reise</div>
+<div class="zeile"><h1>{{.Antrag.Ziel}}, {{if .Gerechnet}}{{zeitraum .Antrag.Von .Antrag.Bis}}{{else}}Zeitraum offen{{end}}</h1><span class="marker">Entwurf</span></div>
+<p class="klein">{{with .Antrag.Zweck}}{{.}} · {{end}}{{.Antrag.Projekt}}</p>
+</div>
+<div class="zeile nur-tisch"><a class="knopf" href="/reisen">Abbrechen</a><button class="knopf haupt" id="senden">Zur Genehmigung senden</button></div>
+</div>{{end}}
+
+{{define "meldung"}}<div id="meldung"{{if not .Fehler}} hidden{{end}}>{{template "fehler" .Fehler}}</div>{{end}}
+
+{{define "kacheln"}}<section class="kacheln" id="kacheln" aria-label="Voraussichtliche Beträge">
+{{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>
+{{end}}</section>{{end}}
+
+{{define "tage"}}<div id="tage">{{range .Ergebnis.Tage}}
+<div class="tag">
+<strong>{{wochentag .Datum}}</strong>
+<svg class="balken" viewBox="0 0 1440 22" preserveAspectRatio="none" role="img" aria-label="Unterwegs von {{minuten .VonMin}} bis {{minuten .BisMin}}"><rect x="{{.VonMin}}" width="{{.Dauer}}" height="22"/><path d="M360 0V22M720 0V22M1080 0V22"/></svg>
+<div class="mono">{{.Zwoelftel}}/12</div>
+<div class="essen"><label class="haken"><input type="checkbox" id="mittag-{{.Datum}}" name="mittag" value="{{.Datum}}"{{if .Essen.Mittag}} checked{{end}}>Mittagessen</label><label class="haken"><input type="checkbox" id="abend-{{.Datum}}" name="abend" value="{{.Datum}}"{{if .Essen.Abend}} checked{{end}}>Abendessen</label></div>
+<div class="betrag">{{.Betrag}}</div>
+</div>{{end}}</div>{{end}}
