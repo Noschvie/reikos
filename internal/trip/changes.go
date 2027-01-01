@@ -33,6 +33,7 @@ type Vermerk struct {
 	Version     int   // Länge des Verlaufs, wie in Wechsel
 	Person      int64
 	Aenderungen []Aenderung
+	Nachrichten []Nachricht
 }
 
 // Auswahl ist ein wählbarer Wert mit seiner Bezeichnung.
@@ -104,6 +105,15 @@ func (d *Dienst) Aendere(ctx context.Context, b Benutzer, nr string, a Antrag, v
 		neu.PflichtigAb, neu.PflichtigNacht = "", false
 	}
 	v.Aenderungen = l
+	if v.Nach == Beantragt {
+		an, err := d.abrechner(ctx, r.Inhaber.ID)
+		if err != nil {
+			return err
+		}
+		v.Nachrichten = d.meldungAntrag(neu, an)
+	} else {
+		v.Nachrichten = d.meldungGeaendert(r, neu, time.Now())
+	}
 	return d.speicher.ReiseAendern(ctx, neu, v)
 }
 

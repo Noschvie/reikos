@@ -20,6 +20,16 @@ services:
       ZAHLUNG_AUSLAND_PROZENT: "${ZAHLUNG_AUSLAND_PROZENT:-}"
       ZAHLUNG_ESSEN_KUERZEN: "${ZAHLUNG_ESSEN_KUERZEN:-ja}"
       VORSTEUER_TAGGELD: "${VORSTEUER_TAGGELD:-nein}"
+      # Ohne eigene Werte landet alles im Testpostfach unten. SMTP_HOST= (leer) schaltet E-Mails ab.
+      SMTP_HOST: "${SMTP_HOST-mail}"
+      SMTP_PORT: "${SMTP_PORT-1025}"
+      SMTP_TLS: "${SMTP_TLS-nein}"
+      SMTP_BENUTZER: "${SMTP_BENUTZER:-}"
+      SMTP_PASSWORT: "${SMTP_PASSWORT:-}"
+      SMTP_ABSENDER: "${SMTP_ABSENDER:-reikos@example.com}"
+      EMAIL_ABRECHNUNG: "${EMAIL_ABRECHNUNG:-}"
+      EMAIL_A1: "${EMAIL_A1-a1@example.com}"
+      BASIS_URL: "${BASIS_URL:-http://localhost:${PORT:-8080}}"
       TMPDIR: /tmp
       PGHOST: db
       PGUSER: reikos
@@ -65,6 +75,22 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 1s
+
+  # Testpostfach: nimmt alle E-Mails an und verschickt keine weiter. Ein Neustart leert es.
+  mail:
+    image: ghcr.io/axllent/mailpit:v1.35.1
+    user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
+    restart: unless-stopped
+    environment:
+      MP_UI_AUTH: test:${TEST_PASSWORD:?In .env setzen}
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "${MAIL_PORT:-8025}:8025"
+    tmpfs:
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 
   # Prüft Benutzername und Passwort. Nur für die anderen Dienste erreichbar.
   ldap:

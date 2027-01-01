@@ -24,11 +24,14 @@ type merker struct {
 	angelegt   []trip.Reise
 	gewechselt []trip.Wechsel
 	belege     []trip.Beleg
+	vermerkt   []trip.Vermerk
+	gemeldet   []trip.Nachricht
 }
 
 func (m *merker) Reise(context.Context, string) (trip.Reise, error) { return m.r, nil }
 
-func (m *merker) Anlegen(_ context.Context, r trip.Reise) (string, error) {
+func (m *merker) Anlegen(_ context.Context, r trip.Reise, melde func(string) []trip.Nachricht) (string, error) {
+	m.gemeldet = melde("R-2027-001")
 	m.angelegt = append(m.angelegt, r)
 	return "R-2027-001", nil
 }

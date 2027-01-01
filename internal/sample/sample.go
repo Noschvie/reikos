@@ -52,7 +52,7 @@ func Fuelle(ctx context.Context, d *trip.Dienst, s Speicher, wer trip.Benutzer) 
 		}
 		ziel := r.Stand
 		r.Stand, r.Inhaber = trip.Beantragt, wer
-		if _, err = s.Anlegen(ctx, r); err != nil {
+		if _, err = s.Anlegen(ctx, r, nil); err != nil {
 			return err
 		}
 		if ziel != trip.Beantragt {

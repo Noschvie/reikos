@@ -112,7 +112,7 @@ func (s *DB) migriere(ctx context.Context) error {
 }
 
 const spalten = `SELECT r.nummer, r.stand, r.ziel, r.projekt, r.zweck, r.adresse, r.von, r.bis, r.fahrt, r.kilometer, r.naechtigung, r.berechnung,
-	r.land, r.ausreise, r.einreise, r.weitere, coalesce(r.pflichtig_ab::text, ''), r.pflichtig_nacht, b.id, b.name, b.rolle
+	r.land, r.ausreise, r.einreise, r.weitere, coalesce(r.pflichtig_ab::text, ''), r.pflichtig_nacht, b.id, b.name, b.email, b.rolle
 	FROM reisen r JOIN benutzer b ON b.id = r.inhaber`
 
 func lies(zeile interface{ Scan(...any) error }) (trip.Reise, error) {
@@ -121,7 +121,7 @@ func lies(zeile interface{ Scan(...any) error }) (trip.Reise, error) {
 	var aus, ein sql.NullTime
 	err := zeile.Scan(&r.Nummer, &r.Stand, &r.Ziel, &r.Projekt, &r.Zweck, &r.Adresse, &r.Von, &r.Bis, &r.Antrag.Fahrt, &r.Kilometer, &r.Antrag.Naechtigung, &ber,
 		&r.Land, &aus, &ein, &weitere, &r.PflichtigAb, &r.PflichtigNacht,
-		&r.Inhaber.ID, &r.Inhaber.Name, &r.Inhaber.Rolle)
+		&r.Inhaber.ID, &r.Inhaber.Name, &r.Inhaber.Email, &r.Inhaber.Rolle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, trip.ErrNichtGefunden
 	}
@@ -225,7 +225,7 @@ func (s *DB) belege(ctx context.Context, nr string) (map[string][]trip.Beleg, er
 }
 
 // Anlegen speichert eine neue Reise.
-func (s *DB) Anlegen(ctx context.Context, r trip.Reise) (string, error) {
+func (s *DB) Anlegen(ctx context.Context, r trip.Reise, melde func(string) []trip.Nachricht) (string, error) {
 	ber, err := json.Marshal(r.Berechnung)
 	if err != nil {
 		return "", err
@@ -253,6 +253,11 @@ func (s *DB) Anlegen(ctx context.Context, r trip.Reise) (string, error) {
 			r.Von, r.Bis, r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber),
 			r.Land, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere)).Scan(&id); err != nil {
 			return err
+		}
+		if melde != nil {
+			if err := inDenPostausgang(ctx, tx, melde(r.Nummer)); err != nil {
+				return err
+			}
 		}
 		return vermerke(ctx, tx, id, r.Inhaber.ID, r.Stand, "")
 	})
@@ -316,6 +321,9 @@ func (s *DB) Wechsle(ctx context.Context, nr string, w trip.Wechsel) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE reisen SET stand = $1 WHERE id = $2", w.Nach, id); err != nil {
 			return err
 		}
+		if err := inDenPostausgang(ctx, tx, w.Nachrichten); err != nil {
+			return err
+		}
 		return vermerke(ctx, tx, id, w.Person, w.Nach, w.Bemerkung)
 	})
 }
@@ -347,7 +355,10 @@ func (s *DB) geaendert(ctx context.Context, nr string, v *trip.Vermerk, f func(t
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung, aenderungen) VALUES ($1,$2,$3,'',$4)", id, v.Person, cmp.Or(v.Nach, v.Stand), string(l))
-		return err
+		if err != nil {
+			return err
+		}
+		return inDenPostausgang(ctx, tx, v.Nachrichten)
 	})
 }
 
