@@ -549,6 +549,8 @@ type belegEingabe struct {
 	Name       string
 	Datum      string
 	Ausland    bool
+	Waehrung   string
+	Kurs       string // nur ein selbst eingetragener
 	Positionen []positionEingabe
 }
 
@@ -584,11 +586,18 @@ func neuerBeleg(r trip.Reise) belegEingabe {
 	if r.Ausland() {
 		p.Satz = 0
 	}
-	return belegEingabe{Art: erste.Art, Datum: r.Von.Format(time.DateOnly), Ausland: r.Ausland(), Positionen: []positionEingabe{p}}
+	return belegEingabe{Art: erste.Art, Datum: r.Von.Format(time.DateOnly), Ausland: r.Ausland(), Waehrung: rules.Euro, Positionen: []positionEingabe{p}}
 }
 
 func eingabeAus(b trip.Beleg, r trip.Reise) belegEingabe {
-	e := belegEingabe{Art: b.Art, Name: b.Name, Datum: cmp.Or(b.Datum, r.Von.Format(time.DateOnly)), Ausland: b.Ausland}
+	e := belegEingabe{Art: b.Art, Name: b.Name, Datum: cmp.Or(b.Datum, r.Von.Format(time.DateOnly)), Ausland: b.Ausland, Waehrung: rules.Euro}
+	if f := b.Fremd; f != nil {
+		e.Waehrung, e.Positionen = f.Waehrung, []positionEingabe{{Betrag: euro(f.Betrag)}}
+		if f.VonHand() {
+			e.Kurs = f.Kurs.String()
+		}
+		return e
+	}
 	for _, p := range b.Positionen {
 		x := positionEingabe{Betrag: euro(p.Brutto), Satz: p.Satz}
 		if p.Abweichung() != 0 {
@@ -630,6 +639,7 @@ type reiseSeite struct {
 	Arten       []trip.Kategorie
 	Steuer      *steuerSeite // nur für Abrechner
 	Saetze      []int
+	Waehrungen  []rules.Waehrung
 	Beispiele   bool
 }
 
@@ -661,7 +671,7 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		Entscheiden: (re.Stand == trip.Beantragt || re.Stand == trip.Eingereicht) && trip.DarfEntscheiden(wer, re),
 		Oeffnen:     re.Stand == trip.Geprueft && trip.DarfEntscheiden(wer, re),
 		Fehlende:    strings.Join(re.Fehlende(), ", "),
-		Arten:       trip.Arten, Beispiele: s.Beispielbeleg != nil,
+		Arten:       trip.Arten, Waehrungen: rules.Waehrungen, Beispiele: s.Beispielbeleg != nil,
 	}
 	// Einträge ohne Wechsel des Stands sind Änderungen nach dem letzten Schritt.
 	i := len(re.Verlauf) - 1
@@ -852,9 +862,17 @@ func liesBeleg(r *http.Request) (trip.Beleg, belegEingabe, error) {
 	if r.MultipartForm != nil {
 		f = r.MultipartForm.Value
 	}
-	e := belegEingabe{Art: trip.Art(f.Get("art")), Name: f.Get("bezeichnung"), Datum: f.Get("datum"), Ausland: f.Has("ausland")}
+	e := belegEingabe{Art: trip.Art(f.Get("art")), Name: f.Get("bezeichnung"), Datum: f.Get("datum"), Ausland: f.Has("ausland"),
+		Waehrung: cmp.Or(f.Get("waehrung"), rules.Euro), Kurs: strings.TrimSpace(f.Get("kurs"))}
 	b := trip.Beleg{Art: e.Art, Name: e.Name, Datum: e.Datum, Ausland: e.Ausland}
 	var fehler error
+	lies := rules.LiesBetrag
+	if e.Waehrung != rules.Euro {
+		e.Ausland, b.Ausland, b.Fremd, lies = true, true, &trip.Fremdbetrag{Waehrung: e.Waehrung}, rules.LiesFremdbetrag
+		if e.Kurs != "" {
+			b.Fremd.Kurs, fehler = rules.LiesKurs(e.Kurs)
+		}
+	}
 	for i, betrag := range f["betrag"] {
 		x := positionEingabe{Betrag: betrag, Satz: -1} // -1 wird vom Dienst beanstandet
 		if l := f["satz"]; i < len(l) {
@@ -868,8 +886,12 @@ func liesBeleg(r *http.Request) (trip.Beleg, belegEingabe, error) {
 		e.Positionen = append(e.Positionen, x)
 		p := trip.Position{Satz: x.Satz}
 		var err error
-		if p.Brutto, err = rules.LiesBetrag(x.Betrag); err != nil {
+		if p.Brutto, err = lies(x.Betrag); err != nil {
 			fehler = cmp.Or(fehler, err)
+			continue
+		}
+		if b.Fremd != nil { // umgerechnet wird die Summe
+			b.Fremd.Betrag += p.Brutto
 			continue
 		}
 		if x.Steuer != "" && !e.Ausland {

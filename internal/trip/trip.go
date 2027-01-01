@@ -252,7 +252,10 @@ type Beleg struct {
 	Betrag     rules.Cent // Summe der Positionen
 	Ausland    bool       // ausländischer Beleg, enthält keine österreichische Umsatzsteuer
 	Positionen []Position
-	Typ        string
+	// Fremd ist gesetzt, wenn der Beleg nicht in Euro ausgestellt ist. Betrag
+	// und Positionen sind dann umgerechnet.
+	Fremd *Fremdbetrag
+	Typ   string
 	// Abzug ist die Entscheidung des Abrechners, ob die Umsatzsteuer als
 	// Vorsteuer abgezogen wird. nil heißt: Vorgabe der Kategorie.
 	Abzug *bool

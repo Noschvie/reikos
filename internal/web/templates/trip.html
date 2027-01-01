@@ -68,6 +68,7 @@
 <section class="karte"><h2>Angaben zum Beleg</h2>
 <form id="beleg" class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}">
 {{template "belegfelder" .}}
+{{with .Gewaehlt.Fremd}}<p class="klein">Umgerechnet: <b>{{$.Gewaehlt.Betrag}}</b> für {{.Summe}} ({{.Kurstext}})</p>{{end}}
 <p class="klein">Enthaltene Umsatzsteuer: {{.Gewaehlt.Umsatzsteuer}}{{if and .Gewaehlt.Umsatzsteuer (not .Gewaehlt.Abziehbar)}}, kein Abzug als Vorsteuer{{with .Gewaehlt.OhneAbzug}} ({{.}}){{end}}{{end}}</p>
 </form>
 {{if .Offen}}<div class="zeile"><button class="knopf haupt" form="beleg">Speichern</button><form method="post" action="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/loeschen"><button class="knopf">Beleg löschen</button></form></div>{{end}}
@@ -108,16 +109,19 @@
 <div class="feld"><label for="art">Art</label><select id="art" name="art" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Arten}}<option value="{{.Art}}" data-satz="{{.Satz}}"{{if eq .Art $.Eingabe.Art}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
 <div class="feld"><label for="bezeichnung">Bezeichnung (optional)</label><input id="bezeichnung" name="bezeichnung" class="eingabe" maxlength="200" value="{{.Eingabe.Name}}"{{if not .Offen}} disabled{{end}}></div>
 <div class="feld"><label for="datum">Datum laut Beleg</label><input id="datum" name="datum" class="eingabe" type="date" required value="{{.Eingabe.Datum}}"{{if not .Offen}} disabled{{end}}></div>
-<label class="haken"><input type="checkbox" id="ausland" name="ausland" value="ja"{{if .Eingabe.Ausland}} checked{{end}}{{if not .Offen}} disabled{{end}}>Ausländischer Beleg</label>
+<div class="feld"><label for="waehrung">Währung</label><select id="waehrung" name="waehrung" class="eingabe"{{if not .Offen}} disabled{{end}}><option value="EUR">Euro</option>{{range .Waehrungen}}<option value="{{.Code}}"{{if eq .Code $.Eingabe.Waehrung}} selected{{end}}>{{.Code}}, {{.Name}}</option>{{end}}</select></div>
+<div class="feld fremd"><label for="kurs">Eigener Kurs für 1 € (optional)</label><input id="kurs" name="kurs" class="eingabe" inputmode="decimal" placeholder="EZB-Kurs vom Belegdatum" value="{{.Eingabe.Kurs}}"{{if not .Offen}} disabled{{end}}></div>
+<label class="haken euro-beleg"><input type="checkbox" id="ausland" name="ausland" value="ja"{{if .Eingabe.Ausland}} checked{{end}}{{if not .Offen}} disabled{{end}}>Ausländischer Beleg</label>
 </div>
 <div id="positionen">{{range .Eingabe.Positionen}}{{template "position" $.Zeile .}}{{end}}</div>
 {{if .Offen}}<template id="position-leer">{{template "position" .Zeile}}</template>
 <div class="zeile"><button class="knopf" type="button" id="position-neu" hidden>Weiteren Steuersatz hinzufügen</button></div>
-<p class="klein inland-beleg">Steht auf dem Beleg eine andere Umsatzsteuer als errechnet, bitte eintragen. Sonst das Feld leer lassen.</p>{{end}}
+<p class="klein inland-beleg">Steht auf dem Beleg eine andere Umsatzsteuer als errechnet, bitte eintragen. Sonst das Feld leer lassen.</p>
+<p class="klein fremd">Ohne eigenen Kurs rechnet reikos beim Speichern mit dem Kurs der Europäischen Zentralbank um. Steht der Betrag in Euro schon auf deiner Kreditkartenabrechnung, kannst du stattdessen Euro wählen und ihn direkt eintragen.</p>{{end}}
 {{end}}
 
 {{define "position"}}<div class="position">
-<label class="feld"><span>Betrag in Euro</span><input name="betrag" class="eingabe" inputmode="decimal" required value="{{.Betrag}}"{{if not .Offen}} disabled{{end}}></label>
+<label class="feld"><span>Betrag<span class="euro-beleg"> in Euro</span><span class="fremd"> laut Beleg</span></span><input name="betrag" class="eingabe" inputmode="decimal" required value="{{.Betrag}}"{{if not .Offen}} disabled{{end}}></label>
 <label class="feld inland-beleg"><span>Umsatzsteuer</span><select name="satz" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Saetze}}<option value="{{.}}"{{if eq . $.Satz}} selected{{end}}>{{prozent .}}</option>{{end}}</select></label>
 <label class="feld inland-beleg"><span>USt in Euro</span><input name="ust" class="eingabe" inputmode="decimal" placeholder="errechnet" value="{{.Steuer}}"{{if not .Offen}} disabled{{end}}></label>
 {{if .Offen}}<button class="knopf entfernen" type="button" hidden>Entfernen</button>{{end}}

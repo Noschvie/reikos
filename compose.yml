@@ -20,6 +20,8 @@ services:
       ZAHLUNG_AUSLAND_PROZENT: "${ZAHLUNG_AUSLAND_PROZENT:-}"
       ZAHLUNG_ESSEN_KUERZEN: "${ZAHLUNG_ESSEN_KUERZEN:-ja}"
       VORSTEUER_TAGGELD: "${VORSTEUER_TAGGELD:-nein}"
+      # KURSE_URL= (leer) schaltet die Abfrage von Wechselkursen ab.
+      KURSE_URL: "${KURSE_URL-https://api.frankfurter.dev}"
       # Ohne eigene Werte landet alles im Testpostfach unten. SMTP_HOST= (leer) schaltet E-Mails ab.
       SMTP_HOST: "${SMTP_HOST-mail}"
       SMTP_PORT: "${SMTP_PORT-1025}"

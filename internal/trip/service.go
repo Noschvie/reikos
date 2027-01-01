@@ -21,6 +21,7 @@ type Dienst struct {
 	regeln    rules.Regelwerk
 	speicher  Speicher
 	meldungen *Meldungen // nil = keine E-Mails
+	kurse     Kursquelle // nil = nur von Hand
 }
 
 // NeuerDienst verbindet Regelwerk und Speicher.
@@ -339,8 +340,8 @@ func (d *Dienst) wechsle(ctx context.Context, r Reise, w Wechsel) (err error) {
 const maxPositionen = 6
 
 // pruefeBeleg prüft die Angaben und ergänzt Bezeichnung und Summe. Die
-// Steuer jeder Position steht schon fest.
-func (d *Dienst) pruefeBeleg(b *Beleg, r Reise) error {
+// Steuer jeder Position steht schon fest. Fremde Währung rechnet es um.
+func (d *Dienst) pruefeBeleg(ctx context.Context, b *Beleg, r Reise) error {
 	k, ok := kategorie(b.Art)
 	if !ok {
 		return fehler("Bitte die Art des Belegs auswählen.")
@@ -360,6 +361,9 @@ func (d *Dienst) pruefeBeleg(b *Beleg, r Reise) error {
 	}
 	if tag.Before(r.Von.AddDate(-1, 0, 0)) || tag.After(r.Bis.AddDate(1, 0, 0)) {
 		return fehler("Das Datum des Belegs liegt mehr als ein Jahr neben der Reise.")
+	}
+	if err := d.rechneUm(ctx, b, r, tag); err != nil {
+		return err
 	}
 	if len(b.Positionen) == 0 || len(b.Positionen) > maxPositionen {
 		return fehler(fmt.Sprintf("Ein Beleg braucht 1 bis %d Beträge.", maxPositionen))
@@ -397,12 +401,12 @@ func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, 
 	if err != nil {
 		return 0, err
 	}
-	if err := d.pruefeBeleg(&b, r); err != nil {
-		return 0, err
-	}
-	b.Typ = http.DetectContentType(datei)
+	b.ID, b.Typ = 0, http.DetectContentType(datei)
 	if !slices.Contains([]string{"image/jpeg", "image/png", "application/pdf"}, b.Typ) {
 		return 0, fehler("Bitte ein Foto (JPEG oder PNG) oder ein PDF auswählen.")
+	}
+	if err := d.pruefeBeleg(ctx, &b, r); err != nil {
+		return 0, err
 	}
 	return d.speicher.BelegAnlegen(ctx, nr, belegvermerk(r, wer, nil, &b), b, datei)
 }
@@ -413,7 +417,7 @@ func (d *Dienst) BelegAendern(ctx context.Context, wer Benutzer, nr string, b Be
 	if err != nil {
 		return err
 	}
-	if err := d.pruefeBeleg(&b, r); err != nil {
+	if err := d.pruefeBeleg(ctx, &b, r); err != nil {
 		return err
 	}
 	alt, err := r.beleg(b.ID)
