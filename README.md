@@ -94,7 +94,7 @@ Danach die beiden Werte in der `.env` zurücksetzen. Die Testreise behält ihre 
 
 Die Rolle kommt aus den LDAP-Gruppen (`LDAP_GRUPPE_REISENDE`, `LDAP_GRUPPE_ABRECHNER`) und wird bei jeder Anmeldung neu gelesen. Wer in keiner der beiden Gruppen ist, kommt nicht hinein. Konten hängen an der festen Kennung im Verzeichnis (`entryUUID`), nicht an Name oder E-Mail-Adresse. Eine Sitzung gilt 12 Stunden. Nach zehn Fehlversuchen ist ein Benutzername bis zu fünf Minuten gesperrt.
 
-Für ein anderes Verzeichnis die Werte `LDAP_…` in der `compose.yml` anpassen und `ldaps://` verwenden. Läuft reikos hinter HTTPS, zusätzlich `HTTPS: ja` setzen, dann überträgt der Browser das Sitzungscookie nur verschlüsselt. Ein weiterer Weg wie OIDC schließt in `internal/anmeldung` an `Starte` an.
+Für ein anderes Verzeichnis die Werte `LDAP_…` in der `compose.yml` anpassen und `ldaps://` verwenden. Läuft reikos hinter HTTPS, zusätzlich `HTTPS: ja` setzen, dann überträgt der Browser das Sitzungscookie nur verschlüsselt. Ein weiterer Weg wie OIDC schließt in `internal/auth` an `Starte` an.
 
 ## Entwickeln
 
@@ -110,12 +110,12 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 
 | Ordner | Aufgabe |
 |---|---|
-| `internal/regeln` | Taggeld, Nächtigungsgeld, Kilometergeld, Fristen, Umsatzsteuer. Sätze mit Gültigkeitsdatum in `saetze.json` |
-| `internal/reise` | Ablauf, Rechte und Prüfungen, Schnittstelle `Speicher` |
-| `internal/anmeldung` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
-| `internal/postgres` | Speicherung. Migrationen in `schritte/`, sie laufen beim Start |
+| `internal/rules` | Taggeld, Nächtigungsgeld, Kilometergeld, Fristen, Umsatzsteuer. Sätze mit Gültigkeitsdatum in `rates.json` |
+| `internal/trip` | Ablauf, Rechte und Prüfungen, Schnittstelle `Speicher` |
+| `internal/auth` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
+| `internal/postgres` | Speicherung. Migrationen in `migrations/`, sie laufen beim Start |
 | `internal/web` | Oberfläche (HTML vom Server, wenig JavaScript ohne Framework) |
-| `internal/beispiel` | Erfundene Reisen und Belege |
+| `internal/sample` | Erfundene Reisen und Belege |
 
 Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem Antrag gespeichert: Neue Sätze ändern bestehende Reisen nicht.
 
@@ -162,7 +162,7 @@ Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der R
 | Kein Abzug bei Pkw, Bewirtung | [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/ausnahmen-vom-vorsteuerabzug.html) |
 | Nächtigung, Grenzorte | § 25 und § 25d der Reisegebührenvorschrift. Grenzort: Ortsgrenze höchstens 15 km Luftlinie von der Bundesgrenze |
 
-Abgerufen am 1.1.2027. Ein neuer Satz kommt in `internal/regeln/saetze.json` als weiterer Eintrag mit eigenem Datum `ab` dazu, der alte bleibt stehen.
+Abgerufen am 1.1.2027. Ein neuer Satz kommt in `internal/rules/rates.json` als weiterer Eintrag mit eigenem Datum `ab` dazu, der alte bleibt stehen.
 
 ## Vereinfacht oder noch nicht enthalten
 
@@ -208,14 +208,14 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
 - Nach dem Absenden ist eine Reise nicht mehr änderbar. Buchen, Auszahlen, Export und Vorschüsse fehlen.
-- Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/reise/reise.go`).
+- Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
 - Keine Verwaltung, keine Vertretung, keine Benachrichtigung per E-Mail.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.
 
 ## Fremde Bestandteile
 
-Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LIZENZ.txt`), die Go-Module `pgx` und `go-ldap` unter der MIT-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
+Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LICENSE.txt`), die Go-Module `pgx` und `go-ldap` unter der MIT-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
 
 ## Lizenz
 
@@ -227,4 +227,4 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 
 SPDX-License-Identifier: `AGPL-3.0-or-later`
 
-Die AGPL verlangt, dass alle, die eine geänderte Version über das Netz nutzen, deren Quellcode bekommen können. Der Link „Quellcode“ in der Fußzeile zeigt auf dieses Repository (`internal/web/vorlagen/rahmen.html`). Wer eine eigene Version betreibt, passt ihn an.
+Die AGPL verlangt, dass alle, die eine geänderte Version über das Netz nutzen, deren Quellcode bekommen können. Der Link „Quellcode“ in der Fußzeile zeigt auf dieses Repository (`internal/web/templates/layout.html`). Wer eine eigene Version betreibt, passt ihn an.

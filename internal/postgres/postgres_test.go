@@ -16,11 +16,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Noschvie/reikos/internal/anmeldung"
+	"github.com/Noschvie/reikos/internal/auth"
 	"github.com/Noschvie/reikos/internal/pgtest"
 	"github.com/Noschvie/reikos/internal/postgres"
-	"github.com/Noschvie/reikos/internal/regeln"
-	"github.com/Noschvie/reikos/internal/reise"
+	"github.com/Noschvie/reikos/internal/rules"
+	"github.com/Noschvie/reikos/internal/trip"
 )
 
 var png = []byte("\x89PNG\r\n\x1a\nrest")
@@ -32,38 +32,38 @@ func muss(t *testing.T, err error) {
 	}
 }
 
-func position(brutto regeln.Cent, satz int) []reise.Position {
-	return []reise.Position{{Satz: satz, Brutto: brutto, Steuer: regeln.Enthalten(brutto, satz)}}
+func position(brutto rules.Cent, satz int) []trip.Position {
+	return []trip.Position{{Satz: satz, Brutto: brutto, Steuer: rules.Enthalten(brutto, satz)}}
 }
 
-func antrag() reise.Antrag {
-	return reise.Antrag{Ziel: "Graz", Land: regeln.Inland, Projekt: reise.Projekte[0], Zweck: "Workshop",
+func antrag() trip.Antrag {
+	return trip.Antrag{Ziel: "Graz", Land: rules.Inland, Projekt: trip.Projekte[0], Zweck: "Workshop",
 		Von: time.Date(2027, 1, 18, 7, 30, 0, 0, time.UTC), Bis: time.Date(2027, 1, 20, 15, 10, 0, 0, time.UTC),
-		Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel, Essen: map[string]regeln.Essen{"2027-01-19": {Mittag: true}}}
+		Fahrt: rules.Bahn, Naechtigung: rules.Hotel, Essen: map[string]rules.Essen{"2027-01-19": {Mittag: true}}}
 }
 
 // auslandsantrag führt nach München und Zürich.
-func auslandsantrag() reise.Antrag {
+func auslandsantrag() trip.Antrag {
 	a := antrag()
 	a.Ziel, a.Land, a.Adresse = "München", "DE", "Muster GmbH"
 	a.Ausreise = time.Date(2027, 1, 18, 10, 20, 0, 0, time.UTC)
-	a.Weitere = []reise.Etappe{{Ab: time.Date(2027, 1, 19, 13, 0, 0, 0, time.UTC), Ort: "Zürich", Land: "CH"}}
+	a.Weitere = []trip.Etappe{{Ab: time.Date(2027, 1, 19, 13, 0, 0, 0, time.UTC), Ort: "Zürich", Land: "CH"}}
 	a.Einreise = time.Date(2027, 1, 20, 12, 15, 0, 0, time.UTC)
 	return a
 }
 
-func benutzer(t *testing.T, db *postgres.DB, kennung string, rolle reise.Rolle) reise.Benutzer {
+func benutzer(t *testing.T, db *postgres.DB, kennung string, rolle trip.Rolle) trip.Benutzer {
 	t.Helper()
-	b, err := db.BenutzerSpeichern(context.Background(), anmeldung.Person{Anbieter: "test", Kennung: kennung, Name: kennung, Rolle: rolle})
+	b, err := db.BenutzerSpeichern(context.Background(), auth.Person{Anbieter: "test", Kennung: kennung, Name: kennung, Rolle: rolle})
 	muss(t, err)
 	return b
 }
 
-func dienst(t *testing.T, db *postgres.DB) *reise.Dienst {
+func dienst(t *testing.T, db *postgres.DB) *trip.Dienst {
 	t.Helper()
-	o, err := regeln.NeuOesterreich(regeln.Kalendertag)
+	o, err := rules.NeuOesterreich(rules.Kalendertag)
 	muss(t, err)
-	return reise.NeuerDienst(o, db)
+	return trip.NeuerDienst(o, db)
 }
 
 func TestAblauf(t *testing.T) {
@@ -71,27 +71,27 @@ func TestAblauf(t *testing.T) {
 	adresse := pgtest.Adresse(t)
 	db := pgtest.Oeffne(t, adresse)
 	d := dienst(t, db)
-	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	rene, anna := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner)
 
 	nr, err := d.Beantrage(ctx, rene, antrag())
 	muss(t, err)
 	if nr != "R-2027-001" {
 		t.Errorf("Nummer %s", nr)
 	}
-	taxi := reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(1840, 100)}
-	if _, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, png); !errors.Is(err, reise.ErrStand) {
+	taxi := trip.Beleg{Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(1840, 100)}
+	if _, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, png); !errors.Is(err, trip.ErrStand) {
 		t.Errorf("Beleg vor Genehmigung: %v", err)
 	}
-	if err := d.ReicheEin(ctx, rene, nr, 1); !errors.Is(err, reise.ErrStand) {
+	if err := d.ReicheEin(ctx, rene, nr, 1); !errors.Is(err, trip.ErrStand) {
 		t.Errorf("Einreichen vor Genehmigung: %v", err)
 	}
-	muss(t, d.Entscheide(ctx, anna, nr, reise.Genehmigen, 1, ""))
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""))
 	id, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, png)
 	muss(t, err)
 	if _, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, []byte("<html><script>")); err == nil {
 		t.Error("HTML als Beleg angenommen")
 	}
-	muss(t, d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Name: "Taxi", Datum: "2027-01-18", Positionen: position(2000, 200)}))
+	muss(t, d.BelegAendern(ctx, rene, nr, trip.Beleg{ID: id, Art: trip.ArtTaxi, Name: "Taxi", Datum: "2027-01-18", Positionen: position(2000, 200)}))
 
 	// Nach dem Neustart muss alles noch da sein.
 	db.Close()
@@ -116,28 +116,28 @@ func TestAblauf(t *testing.T) {
 		_, neu := d.BelegHinzufuegen(ctx, rene, nr, taxi, png)
 		for name, err := range map[string]error{
 			"hinzufügen": neu,
-			"ändern":     d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(1, 0)}),
+			"ändern":     d.BelegAendern(ctx, rene, nr, trip.Beleg{ID: id, Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(1, 0)}),
 			"löschen":    d.BelegLoeschen(ctx, rene, nr, id),
 		} {
-			if !errors.Is(err, reise.ErrStand) {
+			if !errors.Is(err, trip.ErrStand) {
 				t.Errorf("%s %s: %v", name, wann, err)
 			}
 		}
 	}
 	muss(t, d.ReicheEin(ctx, rene, nr, 2))
 	gesperrt("nach dem Einreichen")
-	var ef regeln.Eingabefehler
-	if err := d.Entscheide(ctx, anna, nr, reise.Zurueckgeben, 3, " "); !errors.As(err, &ef) {
+	var ef rules.Eingabefehler
+	if err := d.Entscheide(ctx, anna, nr, trip.Zurueckgeben, 3, " "); !errors.As(err, &ef) {
 		t.Errorf("Zurückgeben ohne Bemerkung: %v", err)
 	}
-	muss(t, d.Entscheide(ctx, anna, nr, reise.Zurueckgeben, 3, "Hotelrechnung fehlt"))
-	muss(t, d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(2100, 0)}))
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Zurueckgeben, 3, "Hotelrechnung fehlt"))
+	muss(t, d.BelegAendern(ctx, rene, nr, trip.Beleg{ID: id, Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(2100, 0)}))
 	muss(t, d.ReicheEin(ctx, rene, nr, 4))
 	// Anna hat noch die Seite von vor dem Zurückgeben offen.
-	if err := d.Entscheide(ctx, anna, nr, reise.Abschliessen, 3, ""); !errors.Is(err, reise.ErrStand) {
+	if err := d.Entscheide(ctx, anna, nr, trip.Abschliessen, 3, ""); !errors.Is(err, trip.ErrStand) {
 		t.Errorf("Abschließen mit veralteter Seite: %v", err)
 	}
-	muss(t, d.Entscheide(ctx, anna, nr, reise.Abschliessen, 5, ""))
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Abschliessen, 5, ""))
 	gesperrt("nach der Prüfung")
 
 	r, err = d.Reise(ctx, rene, nr)
@@ -159,68 +159,68 @@ func TestRechte(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
-	rene, fremd := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "fremd", reise.Reisender)
-	anna, otto := benutzer(t, db, "anna", reise.Abrechner), benutzer(t, db, "otto", reise.Abrechner)
-	taxi := reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(100, 0)}
+	rene, fremd := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "fremd", trip.Reisender)
+	anna, otto := benutzer(t, db, "anna", trip.Abrechner), benutzer(t, db, "otto", trip.Abrechner)
+	taxi := trip.Beleg{Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(100, 0)}
 
 	// neu liefert eine genehmigte oder eingereichte Reise mit einem Beleg.
-	neu := func(wem reise.Benutzer, stand reise.Stand) (string, int64, int) {
+	neu := func(wem trip.Benutzer, stand trip.Stand) (string, int64, int) {
 		t.Helper()
 		nr, err := d.Beantrage(ctx, wem, antrag())
 		muss(t, err)
-		if stand == reise.Beantragt {
+		if stand == trip.Beantragt {
 			return nr, 0, 1
 		}
-		muss(t, d.Entscheide(ctx, otto, nr, reise.Genehmigen, 1, ""))
+		muss(t, d.Entscheide(ctx, otto, nr, trip.Genehmigen, 1, ""))
 		id, err := d.BelegHinzufuegen(ctx, wem, nr, taxi, png)
 		muss(t, err)
-		if stand == reise.Genehmigt {
+		if stand == trip.Genehmigt {
 			return nr, id, 2
 		}
 		muss(t, d.ReicheEin(ctx, wem, nr, 2))
 		return nr, id, 3
 	}
-	entscheide := func(e reise.Entscheidung) func(reise.Benutzer, string, int64, int) error {
-		return func(b reise.Benutzer, nr string, _ int64, v int) error { return d.Entscheide(ctx, b, nr, e, v, "weil") }
+	entscheide := func(e trip.Entscheidung) func(trip.Benutzer, string, int64, int) error {
+		return func(b trip.Benutzer, nr string, _ int64, v int) error { return d.Entscheide(ctx, b, nr, e, v, "weil") }
 	}
-	ok, nein, unsichtbar := error(nil), reise.ErrVerboten, reise.ErrNichtGefunden
+	ok, nein, unsichtbar := error(nil), trip.ErrVerboten, trip.ErrNichtGefunden
 	for _, f := range []struct {
 		name  string
-		stand reise.Stand
-		tu    func(reise.Benutzer, string, int64, int) error
+		stand trip.Stand
+		tu    func(trip.Benutzer, string, int64, int) error
 		// erwartet für: Inhaber, anderer Reisender, Abrechner
 		inhaber, anderer, abrechner error
 	}{
-		{"ansehen", reise.Beantragt, func(b reise.Benutzer, nr string, _ int64, _ int) error { _, err := d.Reise(ctx, b, nr); return err }, ok, unsichtbar, ok},
-		{"Beleg ansehen", reise.Genehmigt, func(b reise.Benutzer, nr string, id int64, _ int) error {
+		{"ansehen", trip.Beantragt, func(b trip.Benutzer, nr string, _ int64, _ int) error { _, err := d.Reise(ctx, b, nr); return err }, ok, unsichtbar, ok},
+		{"Beleg ansehen", trip.Genehmigt, func(b trip.Benutzer, nr string, id int64, _ int) error {
 			_, _, err := d.BelegDatei(ctx, b, nr, id)
 			return err
 		}, ok, unsichtbar, ok},
-		{"Beleg hinzufügen", reise.Genehmigt, func(b reise.Benutzer, nr string, _ int64, _ int) error {
+		{"Beleg hinzufügen", trip.Genehmigt, func(b trip.Benutzer, nr string, _ int64, _ int) error {
 			_, err := d.BelegHinzufuegen(ctx, b, nr, taxi, png)
 			return err
 		}, ok, unsichtbar, nein},
-		{"Beleg ändern", reise.Genehmigt, func(b reise.Benutzer, nr string, id int64, _ int) error {
+		{"Beleg ändern", trip.Genehmigt, func(b trip.Benutzer, nr string, id int64, _ int) error {
 			x := taxi
 			x.ID = id
 			return d.BelegAendern(ctx, b, nr, x)
 		}, ok, unsichtbar, nein},
-		{"Beleg löschen", reise.Genehmigt, func(b reise.Benutzer, nr string, id int64, _ int) error { return d.BelegLoeschen(ctx, b, nr, id) }, ok, unsichtbar, nein},
-		{"einreichen", reise.Genehmigt, func(b reise.Benutzer, nr string, _ int64, v int) error { return d.ReicheEin(ctx, b, nr, v) }, ok, unsichtbar, nein},
-		{"genehmigen", reise.Beantragt, entscheide(reise.Genehmigen), nein, unsichtbar, ok},
-		{"ablehnen", reise.Beantragt, entscheide(reise.Ablehnen), nein, unsichtbar, ok},
-		{"zurückgeben", reise.Eingereicht, entscheide(reise.Zurueckgeben), nein, unsichtbar, ok},
-		{"abschließen", reise.Eingereicht, entscheide(reise.Abschliessen), nein, unsichtbar, ok},
-		{"Steuer festlegen", reise.Eingereicht, func(b reise.Benutzer, nr string, _ int64, v int) error {
-			return d.SteuerSpeichern(ctx, b, nr, reise.Steuerangaben{PflichtigAb: "2027-01-19", Version: v})
+		{"Beleg löschen", trip.Genehmigt, func(b trip.Benutzer, nr string, id int64, _ int) error { return d.BelegLoeschen(ctx, b, nr, id) }, ok, unsichtbar, nein},
+		{"einreichen", trip.Genehmigt, func(b trip.Benutzer, nr string, _ int64, v int) error { return d.ReicheEin(ctx, b, nr, v) }, ok, unsichtbar, nein},
+		{"genehmigen", trip.Beantragt, entscheide(trip.Genehmigen), nein, unsichtbar, ok},
+		{"ablehnen", trip.Beantragt, entscheide(trip.Ablehnen), nein, unsichtbar, ok},
+		{"zurückgeben", trip.Eingereicht, entscheide(trip.Zurueckgeben), nein, unsichtbar, ok},
+		{"abschließen", trip.Eingereicht, entscheide(trip.Abschliessen), nein, unsichtbar, ok},
+		{"Steuer festlegen", trip.Eingereicht, func(b trip.Benutzer, nr string, _ int64, v int) error {
+			return d.SteuerSpeichern(ctx, b, nr, trip.Steuerangaben{PflichtigAb: "2027-01-19", Version: v})
 		}, nein, unsichtbar, ok},
-		{"Steuer vor dem Einreichen", reise.Genehmigt, func(b reise.Benutzer, nr string, _ int64, v int) error {
-			return d.SteuerSpeichern(ctx, b, nr, reise.Steuerangaben{PflichtigAb: "2027-01-19", Version: v})
-		}, nein, unsichtbar, reise.ErrStand},
+		{"Steuer vor dem Einreichen", trip.Genehmigt, func(b trip.Benutzer, nr string, _ int64, v int) error {
+			return d.SteuerSpeichern(ctx, b, nr, trip.Steuerangaben{PflichtigAb: "2027-01-19", Version: v})
+		}, nein, unsichtbar, trip.ErrStand},
 	} {
 		for _, p := range []struct {
 			wer  string
-			b    reise.Benutzer
+			b    trip.Benutzer
 			soll error
 		}{{"Inhaber", rene, f.inhaber}, {"anderer Reisender", fremd, f.anderer}, {"Abrechner", anna, f.abrechner}} {
 			nr, id, v := neu(rene, f.stand)
@@ -231,16 +231,16 @@ func TestRechte(t *testing.T) {
 	}
 
 	// Vier-Augen-Prinzip: Abrechner entscheiden nie über eigene Reisen.
-	for e, stand := range map[reise.Entscheidung]reise.Stand{
-		reise.Genehmigen: reise.Beantragt, reise.Ablehnen: reise.Beantragt, reise.Zurueckgeben: reise.Eingereicht, reise.Abschliessen: reise.Eingereicht,
+	for e, stand := range map[trip.Entscheidung]trip.Stand{
+		trip.Genehmigen: trip.Beantragt, trip.Ablehnen: trip.Beantragt, trip.Zurueckgeben: trip.Eingereicht, trip.Abschliessen: trip.Eingereicht,
 	} {
 		nr, _, v := neu(anna, stand)
-		if err := d.Entscheide(ctx, anna, nr, e, v, "weil"); !errors.Is(err, reise.ErrVerboten) {
+		if err := d.Entscheide(ctx, anna, nr, e, v, "weil"); !errors.Is(err, trip.ErrVerboten) {
 			t.Errorf("%s der eigenen Reise: %v", e, err)
 		}
 	}
 
-	if _, err := d.ZuBearbeiten(ctx, rene); !errors.Is(err, reise.ErrVerboten) {
+	if _, err := d.ZuBearbeiten(ctx, rene); !errors.Is(err, trip.ErrVerboten) {
 		t.Errorf("Prüfliste als Reisender: %v", err)
 	}
 	if l, err := d.Eigene(ctx, fremd); err != nil || len(l) != 0 {
@@ -253,7 +253,7 @@ func TestRechte(t *testing.T) {
 		if r.Inhaber.ID == anna.ID {
 			t.Errorf("eigene Reise %s in der Prüfliste", r.Nummer)
 		}
-		w := r.Stand == reise.Beantragt || r.Stand == reise.Eingereicht
+		w := r.Stand == trip.Beantragt || r.Stand == trip.Eingereicht
 		if w && !wartet {
 			t.Errorf("%s wartet, steht aber nicht vorne", r.Nummer)
 		}
@@ -265,20 +265,20 @@ func TestBelegGehoertZurReise(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
-	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	rene, anna := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner)
 	var nr [2]string
 	for i := range nr {
 		var err error
 		nr[i], err = d.Beantrage(ctx, rene, antrag())
 		muss(t, err)
-		muss(t, d.Entscheide(ctx, anna, nr[i], reise.Genehmigen, 1, ""))
+		muss(t, d.Entscheide(ctx, anna, nr[i], trip.Genehmigen, 1, ""))
 	}
-	id, err := d.BelegHinzufuegen(ctx, rene, nr[0], reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(1, 0)}, png)
+	id, err := d.BelegHinzufuegen(ctx, rene, nr[0], trip.Beleg{Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(1, 0)}, png)
 	muss(t, err)
-	if _, _, err := d.BelegDatei(ctx, rene, nr[1], id); !errors.Is(err, reise.ErrNichtGefunden) {
+	if _, _, err := d.BelegDatei(ctx, rene, nr[1], id); !errors.Is(err, trip.ErrNichtGefunden) {
 		t.Errorf("lesen über andere Reise: %v", err)
 	}
-	if err := d.BelegLoeschen(ctx, rene, nr[1], id); !errors.Is(err, reise.ErrNichtGefunden) {
+	if err := d.BelegLoeschen(ctx, rene, nr[1], id); !errors.Is(err, trip.ErrNichtGefunden) {
 		t.Errorf("löschen über andere Reise: %v", err)
 	}
 	muss(t, d.BelegLoeschen(ctx, rene, nr[0], id))
@@ -288,13 +288,13 @@ func TestBelegGehoertZurReise(t *testing.T) {
 func TestBerechnungBleibtFest(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
-	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	rene, anna := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner)
 	nr, err := dienst(t, db).Beantrage(ctx, rene, antrag())
 	muss(t, err)
-	d := reise.NeuerDienst(anderesRegelwerk{}, db)
-	muss(t, d.Entscheide(ctx, anna, nr, reise.Genehmigen, 1, ""))
+	d := trip.NeuerDienst(anderesRegelwerk{}, db)
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""))
 	muss(t, d.ReicheEin(ctx, rene, nr, 2))
-	muss(t, d.Entscheide(ctx, anna, nr, reise.Abschliessen, 3, ""))
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Abschliessen, 3, ""))
 	r, err := d.Reise(ctx, rene, nr)
 	muss(t, err)
 	if r.Berechnung.Taggeld != 7500 {
@@ -304,17 +304,17 @@ func TestBerechnungBleibtFest(t *testing.T) {
 
 type anderesRegelwerk struct{}
 
-func (anderesRegelwerk) Laender() []regeln.Land { return nil }
+func (anderesRegelwerk) Laender() []rules.Land { return nil }
 
 func (anderesRegelwerk) Steuersaetze(string) []int { return nil }
 
-func (anderesRegelwerk) Berechne(regeln.Anfrage) (regeln.Ergebnis, error) {
-	return regeln.Ergebnis{Taggeld: 1}, nil
+func (anderesRegelwerk) Berechne(rules.Anfrage) (rules.Ergebnis, error) {
+	return rules.Ergebnis{Taggeld: 1}, nil
 }
 
 func TestNummernGleichzeitig(t *testing.T) {
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
-	d, rene := dienst(t, db), benutzer(t, db, "rene", reise.Reisender)
+	d, rene := dienst(t, db), benutzer(t, db, "rene", trip.Reisender)
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
@@ -333,25 +333,25 @@ func TestNummernGleichzeitig(t *testing.T) {
 
 func TestPflichtangaben(t *testing.T) {
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
-	d, rene := dienst(t, db), benutzer(t, db, "rene", reise.Reisender)
-	for name, aendere := range map[string]func(*reise.Antrag){
-		"Zweck leer":             func(a *reise.Antrag) { a.Zweck = "  " },
-		"Ausland ohne Adresse":   func(a *reise.Antrag) { *a = auslandsantrag(); a.Adresse = "" },
-		"ohne Ort":               func(a *reise.Antrag) { a.Ziel = " " },
-		"ohne Land":              func(a *reise.Antrag) { a.Land = "" },
-		"unbekanntes Land":       func(a *reise.Antrag) { *a = auslandsantrag(); a.Land = "XX" },
-		"ohne Ausreise":          func(a *reise.Antrag) { *a = auslandsantrag(); a.Ausreise = time.Time{} },
-		"ohne Einreise":          func(a *reise.Antrag) { *a = auslandsantrag(); a.Einreise = time.Time{} },
-		"weiterer Ort ohne Name": func(a *reise.Antrag) { *a = auslandsantrag(); a.Weitere[0].Ort = "" },
-		"weiterer Ort ohne Land": func(a *reise.Antrag) { *a = auslandsantrag(); a.Weitere[0].Land = "" },
-		"zu viele weitere Orte":  func(a *reise.Antrag) { *a = auslandsantrag(); a.Weitere = slices.Repeat(a.Weitere, 11) },
-		"Projekt unbekannt":      func(a *reise.Antrag) { a.Projekt = "x" },
-		"Fahrt unbekannt":        func(a *reise.Antrag) { a.Fahrt = "ufo" },
-		"Nächtigung unbekannt":   func(a *reise.Antrag) { a.Naechtigung = "" },
+	d, rene := dienst(t, db), benutzer(t, db, "rene", trip.Reisender)
+	for name, aendere := range map[string]func(*trip.Antrag){
+		"Zweck leer":             func(a *trip.Antrag) { a.Zweck = "  " },
+		"Ausland ohne Adresse":   func(a *trip.Antrag) { *a = auslandsantrag(); a.Adresse = "" },
+		"ohne Ort":               func(a *trip.Antrag) { a.Ziel = " " },
+		"ohne Land":              func(a *trip.Antrag) { a.Land = "" },
+		"unbekanntes Land":       func(a *trip.Antrag) { *a = auslandsantrag(); a.Land = "XX" },
+		"ohne Ausreise":          func(a *trip.Antrag) { *a = auslandsantrag(); a.Ausreise = time.Time{} },
+		"ohne Einreise":          func(a *trip.Antrag) { *a = auslandsantrag(); a.Einreise = time.Time{} },
+		"weiterer Ort ohne Name": func(a *trip.Antrag) { *a = auslandsantrag(); a.Weitere[0].Ort = "" },
+		"weiterer Ort ohne Land": func(a *trip.Antrag) { *a = auslandsantrag(); a.Weitere[0].Land = "" },
+		"zu viele weitere Orte":  func(a *trip.Antrag) { *a = auslandsantrag(); a.Weitere = slices.Repeat(a.Weitere, 11) },
+		"Projekt unbekannt":      func(a *trip.Antrag) { a.Projekt = "x" },
+		"Fahrt unbekannt":        func(a *trip.Antrag) { a.Fahrt = "ufo" },
+		"Nächtigung unbekannt":   func(a *trip.Antrag) { a.Naechtigung = "" },
 	} {
 		a := antrag()
 		aendere(&a)
-		var ef regeln.Eingabefehler
+		var ef rules.Eingabefehler
 		if _, err := d.Beantrage(context.Background(), rene, a); !errors.As(err, &ef) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -363,19 +363,19 @@ func TestEinreichenGleichzeitigMitBeleg(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
-	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	rene, anna := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner)
 	for range 10 {
 		nr, err := d.Beantrage(ctx, rene, antrag())
 		muss(t, err)
-		muss(t, d.Entscheide(ctx, anna, nr, reise.Genehmigen, 1, ""))
+		muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""))
 		var wg sync.WaitGroup
 		var gespeichert atomic.Int32
 		for range 6 {
 			wg.Go(func() {
-				_, err := d.BelegHinzufuegen(ctx, rene, nr, reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(100, 0)}, png)
+				_, err := d.BelegHinzufuegen(ctx, rene, nr, trip.Beleg{Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(100, 0)}, png)
 				if err == nil {
 					gespeichert.Add(1)
-				} else if !errors.Is(err, reise.ErrStand) {
+				} else if !errors.Is(err, trip.ErrStand) {
 					t.Error(err)
 				}
 			})
@@ -397,16 +397,16 @@ func TestEntscheidungGleichzeitig(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
-	rene, anna := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "anna", reise.Abrechner)
+	rene, anna := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner)
 	nr, err := d.Beantrage(ctx, rene, antrag())
 	muss(t, err)
 	var wg sync.WaitGroup
 	var erfolge atomic.Int32
-	for _, e := range []reise.Entscheidung{reise.Genehmigen, reise.Ablehnen, reise.Genehmigen, reise.Ablehnen} {
+	for _, e := range []trip.Entscheidung{trip.Genehmigen, trip.Ablehnen, trip.Genehmigen, trip.Ablehnen} {
 		wg.Go(func() {
 			if err := d.Entscheide(ctx, anna, nr, e, 1, "weil"); err == nil {
 				erfolge.Add(1)
-			} else if !errors.Is(err, reise.ErrStand) {
+			} else if !errors.Is(err, trip.ErrStand) {
 				t.Error(err)
 			}
 		})
@@ -438,7 +438,7 @@ func TestAuslandsreiseSpeichern(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
-	rene := benutzer(t, db, "rene", reise.Reisender)
+	rene := benutzer(t, db, "rene", trip.Reisender)
 	soll := auslandsantrag()
 	nr, err := d.Beantrage(ctx, rene, soll)
 	muss(t, err)
@@ -461,7 +461,7 @@ func TestMigrationAlterReisen(t *testing.T) {
 	c, err := pgx.Connect(ctx, adresse)
 	muss(t, err)
 	defer c.Close(ctx)
-	alt, err := os.ReadFile("schritte/001_start.sql")
+	alt, err := os.ReadFile("migrations/001_start.sql")
 	muss(t, err)
 	_, err = c.Exec(ctx, string(alt)+`;
 		CREATE TABLE schritte (nummer integer PRIMARY KEY, zeit timestamptz NOT NULL DEFAULT now());
