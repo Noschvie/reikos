@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2027 Noschvie
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Erfundene Firma. Beschreibung der Zeilen: branding/README.md
+Firma = Musterfirma GmbH
+Anschrift = Beispielgasse 1, 1010 Wien
+Firmenbuchnummer = 123456a
+UID = ATU12345678
+Farbe = #0F766E
+Fußzeile = Handelsgericht Wien · www.example.com

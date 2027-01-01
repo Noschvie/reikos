@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Noschvie/reikos/internal/auth"
+	"github.com/Noschvie/reikos/internal/pdf"
 	"github.com/Noschvie/reikos/internal/pgtest"
 	"github.com/Noschvie/reikos/internal/rules"
 	"github.com/Noschvie/reikos/internal/sample"
@@ -46,7 +47,7 @@ func server(t *testing.T) *httptest.Server {
 		t.Fatal(err)
 	}
 	d := trip.NeuerDienst(werk, db)
-	s := &Server{Dienst: d, Anmeldung: auth.NeuerDienst(pruefer{}, db), Gesund: db.Ping,
+	s := &Server{Dienst: d, Anmeldung: auth.NeuerDienst(pruefer{}, db), Gesund: db.Ping, Auftritt: pdf.Neutral(),
 		NachAnmeldung: func(ctx context.Context, b trip.Benutzer) error {
 			if b.Rolle != trip.Reisender {
 				return nil
