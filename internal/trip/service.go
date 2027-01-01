@@ -94,29 +94,36 @@ func route(a Antrag) ([]rules.Halt, error) {
 // Beantrage prüft und speichert eine neue Reise. Die Berechnung wird mit
 // gespeichert und ändert sich nur, wenn die reisende Person die Angaben ändert.
 func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, error) {
-	e, err := d.Berechne(a)
+	a, e, err := d.pruefeAntrag(a)
 	if err != nil {
 		return "", err
+	}
+	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
+}
+
+// pruefeAntrag prüft alle Angaben eines Antrags und rechnet ihn durch.
+func (d *Dienst) pruefeAntrag(a Antrag) (Antrag, rules.Ergebnis, error) {
+	e, err := d.Berechne(a)
+	if err != nil {
+		return a, e, err
 	}
 	a.Zweck, a.Adresse, a.Ziel = strings.TrimSpace(a.Zweck), strings.TrimSpace(a.Adresse), strings.TrimSpace(a.Ziel)
 	switch {
 	case slices.ContainsFunc([]string{a.Ziel, a.Zweck, a.Adresse}, unlesbar):
-		return "", errUnlesbar
+		return a, e, errUnlesbar
 	case a.Ziel == "" || zuLang(a.Ziel):
-		return "", fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
+		return a, e, fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
 	case !slices.Contains(Projekte, a.Projekt):
-		return "", fehler("Bitte ein Projekt auswählen.")
+		return a, e, fehler("Bitte ein Projekt auswählen.")
 	case a.Zweck == "":
-		return "", fehler("Bitte den Reisezweck angeben.")
+		return a, e, fehler("Bitte den Reisezweck angeben.")
 	case zuLang(a.Zweck) || zuLang(a.Adresse):
-		return "", fehler("Reisezweck und Adresse dürfen höchstens 200 Zeichen haben.")
+		return a, e, fehler("Reisezweck und Adresse dürfen höchstens 200 Zeichen haben.")
 	case a.Ausland() && a.Adresse == "":
-		return "", fehler("Bitte Name und Adresse am Zielort angeben.")
+		return a, e, fehler("Bitte Name und Adresse am Zielort angeben.")
 	}
-	if a, err = bereinige(a); err != nil {
-		return "", err
-	}
-	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
+	a, err = bereinige(a)
+	return a, e, err
 }
 
 // bereinige prüft die weiteren Orte und entfernt, was nicht zur Art der Reise
@@ -244,10 +251,7 @@ func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entsch
 	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
 		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
 	}
-	if err := pruefeBemerkung(w.Bemerkung); err != nil {
-		return err
-	}
-	return d.speicher.Wechsle(ctx, nr, w)
+	return d.wechsle(ctx, nr, w)
 }
 
 func pruefeBemerkung(s string) error {
@@ -266,11 +270,42 @@ func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version i
 	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
 		return err
 	}
-	bemerkung = strings.TrimSpace(bemerkung)
-	if err := pruefeBemerkung(bemerkung); err != nil {
+	return d.wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung})
+}
+
+// ZieheZurueck nimmt einen Antrag vor der Genehmigung zurück, auf Wunsch mit
+// einer Bemerkung. Er lässt sich später geändert neu senden.
+func (d *Dienst) ZieheZurueck(ctx context.Context, b Benutzer, nr string, version int, bemerkung string) error {
+	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
 		return err
 	}
-	return d.speicher.Wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung})
+	return d.wechsle(ctx, nr, Wechsel{Von: Beantragt, Nach: Zurueckgezogen, Version: version, Person: b.ID, Bemerkung: bemerkung})
+}
+
+// Storniere beendet eine genehmigte Reise, die nicht stattfindet. Mit Belegen
+// geht das nicht, sonst fielen angefallene Kosten unbemerkt weg.
+func (d *Dienst) Storniere(ctx context.Context, b Benutzer, nr string, version int, grund string) error {
+	r, err := d.erlaubt(ctx, b, nr, DarfBearbeiten)
+	switch {
+	case err != nil:
+		return err
+	case r.Stand != Genehmigt:
+		return ErrStand
+	case len(r.Belege) > 0:
+		return fehler("Zu dieser Reise gibt es Belege. Zum Stornieren bitte zuerst die Belege löschen.")
+	case strings.TrimSpace(grund) == "":
+		return fehler("Bitte angeben, warum die Reise entfällt.")
+	}
+	return d.wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Storniert, Version: version, Person: b.ID, Bemerkung: grund, OhneBelege: true})
+}
+
+// wechsle prüft die Bemerkung und führt den Schritt aus.
+func (d *Dienst) wechsle(ctx context.Context, nr string, w Wechsel) error {
+	w.Bemerkung = strings.TrimSpace(w.Bemerkung)
+	if err := pruefeBemerkung(w.Bemerkung); err != nil {
+		return err
+	}
+	return d.speicher.Wechsle(ctx, nr, w)
 }
 
 const maxPositionen = 6

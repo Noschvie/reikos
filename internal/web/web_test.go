@@ -429,9 +429,6 @@ func TestReisedatenAnpassen(t *testing.T) {
 	rene, anna := browser(t, h, "reisender"), browser(t, h, "abrechner")
 	const nr = "/reisen/R-2027-003"
 	schicke(t, rene, h.URL+"/reisen", formular())
-	if status, _ := lade(t, rene, h.URL+nr+"/bearbeiten"); status != http.StatusConflict {
-		t.Errorf("vor der Genehmigung: %d", status)
-	}
 	schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("genehmigen", "1", ""))
 	status, text := lade(t, rene, h.URL+nr+"/bearbeiten")
 	if status != http.StatusOK {
@@ -471,4 +468,61 @@ func TestReisedatenAnpassen(t *testing.T) {
 	// Der Grund bleibt oben stehen, auch nach einer Änderung.
 	_, text = schicke(t, rene, h.URL+nr+"/bearbeiten", f)
 	enthaelt(t, text, "</b> Ticket fehlt")
+}
+
+func TestAntragUeberarbeiten(t *testing.T) {
+	h := server(t)
+	rene, anna := browser(t, h, "reisender"), browser(t, h, "abrechner")
+	const nr = "/reisen/R-2027-003"
+	schicke(t, rene, h.URL+"/reisen", formular())
+	_, text := lade(t, rene, h.URL+nr+"/bearbeiten")
+	enthaelt(t, text, "Antrag ändern", "Wartet auf Genehmigung", `name="zweck"`, `name="version" value="1"`, "Änderungen speichern")
+
+	f := formular()
+	f.Set("version", "1")
+	f.Set("ziel", "Linz")
+	f.Set("zweck", "")
+	_, text = schicke(t, rene, h.URL+nr+"/bearbeiten/vorschau", f)
+	enthaelt(t, text, "Linz, 18. bis 20. Jänner 2027")
+	status, text := schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("ohne Zweck: %d", status)
+	}
+	enthaelt(t, text, "Nicht gespeichert. Bitte den Reisezweck angeben.", `value="Linz"`)
+	f.Set("zweck", "Abnahme")
+	_, text = schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	enthaelt(t, text, "Linz, 18. bis 20. Jänner 2027", "Ziel: Graz (Österreich) → Linz (Österreich)")
+	if status, _ := schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("genehmigen", "1", "")); status != http.StatusConflict {
+		t.Errorf("alte Fassung genehmigt: %d", status)
+	}
+
+	schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("ablehnen", "2", "Bitte später"))
+	_, text = lade(t, rene, h.URL+nr)
+	enthaelt(t, text, "Antrag überarbeiten", "Bitte später", "wird nicht ausbezahlt")
+	_, text = lade(t, rene, h.URL+nr+"/bearbeiten")
+	enthaelt(t, text, "Erneut senden", "Abgelehnt")
+	f.Set("version", "3")
+	f.Set("bis_zeit", "19:10")
+	schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	_, text = lade(t, anna, h.URL+nr)
+	enthaelt(t, text, "Erneut beantragt", "Seit der Ablehnung geändert", `value="genehmigen"`)
+
+	_, text = schicke(t, rene, h.URL+nr+"/zurueckziehen", url.Values{"version": {"4"}, "bemerkung": {"Termin offen"}})
+	enthaelt(t, text, "Zurückgezogen", "</b> Termin offen", "Antrag überarbeiten")
+	f.Set("version", "5")
+	schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("genehmigen", "6", ""))
+
+	status, text = schicke(t, rene, h.URL+nr+"/stornieren", url.Values{"version": {"7"}})
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("ohne Grund: %d", status)
+	}
+	enthaelt(t, text, "Nicht storniert. Bitte angeben, warum die Reise entfällt.")
+	_, text = schicke(t, rene, h.URL+nr+"/stornieren", url.Values{"version": {"7"}, "bemerkung": {"Kunde <krank>"}})
+	enthaelt(t, text, "Storniert", "</b> Kunde &lt;krank&gt;", "<b>0,00 €</b><span class=\"klein\">wird nicht ausbezahlt")
+	for _, x := range []string{"/bearbeiten", "Beleg hinzufügen", "Reise stornieren", "/zurueckziehen"} {
+		if strings.Contains(text, x) {
+			t.Errorf("nach dem Stornieren: %q", x)
+		}
+	}
 }

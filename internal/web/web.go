@@ -77,7 +77,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /reisen/{nr}/bearbeiten", s.bearbeiten)
 	m.HandleFunc("POST /reisen/{nr}/bearbeiten", s.aendern)
 	m.HandleFunc("POST /reisen/{nr}/bearbeiten/vorschau", s.aendernVorschau)
-	m.HandleFunc("POST /reisen/{nr}/einreichen", s.einreichen)
+	m.HandleFunc("POST /reisen/{nr}/einreichen", s.schritt(s.Dienst.ReicheEin, "Nicht eingereicht."))
+	m.HandleFunc("POST /reisen/{nr}/zurueckziehen", s.schritt(s.Dienst.ZieheZurueck, "Nicht zurückgezogen."))
+	m.HandleFunc("POST /reisen/{nr}/stornieren", s.schritt(s.Dienst.Storniere, "Nicht storniert."))
 	m.HandleFunc("POST /reisen/{nr}/entscheidung", s.entscheiden)
 	m.HandleFunc("POST /reisen/{nr}/belege", s.belegNeu)
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}", s.belegAendern)
@@ -192,10 +194,27 @@ type neuSeite struct {
 	Projekte      []string
 	Fahrten       []option
 	Naechtigungen []option
-	// Nummer und Version gehören zu einer genehmigten Reise, deren Angaben
-	// geändert werden. Bei einer neuen Reise ist Nummer leer.
+	// Nummer, Version und Stand gehören zu einer gespeicherten Reise, deren
+	// Angaben geändert werden. Bei einer neuen Reise ist Nummer leer.
 	Nummer  string
 	Version int
+	Stand   trip.Stand
+}
+
+// Fest: Ziel, Zweck und Projekt sind genehmigt und lassen sich nicht ändern.
+func (n neuSeite) Fest() bool { return n.Stand == trip.Genehmigt }
+
+// Vorgang benennt, was das Formular tut.
+func (n neuSeite) Vorgang() string {
+	switch {
+	case n.Nummer == "":
+		return "Neue Reise"
+	case n.Fest():
+		return "Reisedaten anpassen"
+	case n.Stand.Ueberarbeitbar():
+		return "Antrag überarbeiten"
+	}
+	return "Antrag ändern"
 }
 
 type region struct {
@@ -418,7 +437,7 @@ func (s *Server) aenderbar(r *http.Request) (trip.Reise, error) {
 	case err != nil:
 	case !trip.DarfBearbeiten(werFragt(r), re):
 		err = trip.ErrVerboten
-	case re.Stand != trip.Genehmigt:
+	case !re.Stand.Aenderbar():
 		err = trip.ErrStand
 	}
 	return re, err
@@ -427,9 +446,11 @@ func (s *Server) aenderbar(r *http.Request) (trip.Reise, error) {
 // aendernSeite zeigt die Eingaben a zur Reise re. Was genehmigt wurde, kommt
 // immer aus der gespeicherten Reise.
 func (s *Server) aendernSeite(re trip.Reise, a trip.Antrag, version int) neuSeite {
-	a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = re.Ziel, re.Land, re.Projekt, re.Zweck, re.Adresse
+	if re.Stand == trip.Genehmigt {
+		a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = re.Ziel, re.Land, re.Projekt, re.Zweck, re.Adresse
+	}
 	n := s.neuSeite(a)
-	n.Nummer, n.Version = re.Nummer, version
+	n.Nummer, n.Version, n.Stand = re.Nummer, version, re.Stand
 	return n
 }
 
@@ -439,7 +460,8 @@ func (s *Server) bearbeiten(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	zeige(w, r, http.StatusOK, "new", "Reisedaten anpassen", s.aendernSeite(re, re.Angaben(), len(re.Verlauf)))
+	n := s.aendernSeite(re, re.Angaben(), len(re.Verlauf))
+	zeige(w, r, http.StatusOK, "new", n.Vorgang(), n)
 }
 
 func (s *Server) aendernVorschau(w http.ResponseWriter, r *http.Request) {
@@ -472,7 +494,7 @@ func (s *Server) aendern(w http.ResponseWriter, r *http.Request) {
 		}
 		n := s.aendernSeite(re, a, version(r))
 		n.Fehler = "Nicht gespeichert. " + ef.Text
-		zeige(w, r, http.StatusUnprocessableEntity, "new", "Reisedaten anpassen", n)
+		zeige(w, r, http.StatusUnprocessableEntity, "new", n.Vorgang(), n)
 		return
 	}
 	if err != nil {
@@ -564,11 +586,12 @@ type reiseSeite struct {
 	Fremd       bool // gehört jemand anderem
 	Wartet      bool // auf die Genehmigung
 	Offen       bool // Belege können erfasst werden
+	Aendern     bool // eigener Antrag vor der Genehmigung, auch zum neu Senden
 	Entscheiden bool // die angemeldete Person ist am Zug
 	Version     int
 	Fehlende    string
 	Zuletzt     *hinweis
-	Geaendert   []trip.Aenderung // seit der Genehmigung, nur für Abrechner
+	Geaendert   []trip.Aenderung // seit der letzten Entscheidung, nur für Abrechner
 	Fehler      string
 	Gewaehlt    *trip.Beleg
 	Eingabe     belegEingabe
@@ -602,6 +625,7 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		Fremd:       re.Inhaber.ID != wer.ID,
 		Wartet:      re.Stand == trip.Beantragt,
 		Offen:       re.Stand == trip.Genehmigt && trip.DarfBearbeiten(wer, re),
+		Aendern:     re.Stand != trip.Genehmigt && re.Stand.Aenderbar() && trip.DarfBearbeiten(wer, re),
 		Entscheiden: (re.Stand == trip.Beantragt || re.Stand == trip.Eingereicht) && trip.DarfEntscheiden(wer, re),
 		Fehlende:    strings.Join(re.Fehlende(), ", "),
 		Arten:       trip.Arten, Beispiele: s.Beispielbeleg != nil,
@@ -673,12 +697,14 @@ func reiseKacheln(r trip.Reise) []kachel {
 	}
 	summe := kachel{Name: "Erstattung", Wert: r.Erstattung().String(), Zusatz: "inklusive Belege", Summe: true}
 	switch r.Stand {
-	case trip.Beantragt, trip.Abgelehnt:
+	case trip.Beantragt:
 		summe.Zusatz = "ohne Belege"
+	case trip.Abgelehnt, trip.Zurueckgezogen, trip.Storniert:
+		summe.Zusatz = "wird nicht ausbezahlt"
 	case trip.Bezahlt:
 		summe.Zusatz = "überwiesen"
 	}
-	if p := r.Steuer().Summe.Pflichtig; p > 0 {
+	if p := r.Steuer().Summe.Pflichtig; p > 0 && !r.Stand.Entfallen() {
 		summe.Zusatz = "davon " + p.String() + " steuerpflichtig"
 	}
 	return []kachel{dauer(e), taggeld(e), {Name: "Nächtigung und Fahrt", Wert: (e.Naechtigung + e.Fahrt).String(), Zusatz: "pauschal"}, belege, summe}
@@ -702,19 +728,23 @@ func version(r *http.Request) int {
 	return v
 }
 
-func (s *Server) einreichen(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	nr := r.PathValue("nr")
-	err := s.Dienst.ReicheEin(r.Context(), werFragt(r), nr, version(r), r.PostFormValue("bemerkung"))
-	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
-		s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, "Nicht eingereicht. "+ef.Text)
-		return
+// schritt führt einen Schritt der reisenden Person aus. Scheitert er an der
+// Eingabe, steht nicht davor.
+func (s *Server) schritt(tu func(context.Context, trip.Benutzer, string, int, string) error, nicht string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		nr := r.PathValue("nr")
+		err := tu(r.Context(), werFragt(r), nr, version(r), r.PostFormValue("bemerkung"))
+		if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
+			s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, nicht+" "+ef.Text)
+			return
+		}
+		if err != nil {
+			fehlerseite(w, r, err)
+			return
+		}
+		http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
 	}
-	if err != nil {
-		fehlerseite(w, r, err)
-		return
-	}
-	http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
 }
 
 func (s *Server) entscheiden(w http.ResponseWriter, r *http.Request) {

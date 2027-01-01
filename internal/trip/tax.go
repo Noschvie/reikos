@@ -184,7 +184,7 @@ func (r Reise) einsaetze() []einsatz {
 func fristhinweise(r Reise, alle []Reise) []string {
 	frueher := map[string][]time.Time{}
 	for _, x := range alle {
-		if x.Inhaber.ID != r.Inhaber.ID || x.Nummer == r.Nummer || x.Stand == Abgelehnt || !x.Von.Before(r.Von) {
+		if x.Inhaber.ID != r.Inhaber.ID || x.Nummer == r.Nummer || x.Stand.Entfallen() || !x.Von.Before(r.Von) {
 			continue
 		}
 		for _, e := range x.einsaetze() {

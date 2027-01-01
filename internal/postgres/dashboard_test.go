@@ -61,6 +61,12 @@ func TestStartseiteAbrechner(t *testing.T) {
 	fertig := genehmigt(am(15, 1))
 	muss(t, d.ReicheEin(ctx, rene, fertig, 2, ""))
 	entscheide(fertig, trip.Abschliessen, 3)
+	// Zurückgezogen und storniert ist nirgends offen und zählt auch nicht für
+	// die Grenze von 5 Tagen bei der kurzen Reise nach Linz.
+	muss(t, d.ZieheZurueck(ctx, rene, lege(rene, am(27, 1)), 1, ""))
+	entfaellt := am(4, 6)
+	entfaellt.Ziel = "Linz"
+	muss(t, d.Storniere(ctx, rene, genehmigt(entfaellt), 2, "abgesagt"))
 	eigene := lege(anna, am(26, 1))
 
 	jetzt := time.Date(2027, 1, 20, 16, 0, 0, 0, time.UTC)

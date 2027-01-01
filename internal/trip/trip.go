@@ -24,7 +24,11 @@ const (
 	Eingereicht Stand = "eingereicht"
 	Geprueft    Stand = "geprueft"
 	Abgelehnt   Stand = "abgelehnt"
-	Bezahlt     Stand = "bezahlt" // in dieser Version nur in den Beispieldaten
+	// Zurueckgezogen: von der reisenden Person vor der Genehmigung.
+	Zurueckgezogen Stand = "zurueckgezogen"
+	// Storniert: Die genehmigte Reise findet nicht statt. Endgültig.
+	Storniert Stand = "storniert"
+	Bezahlt   Stand = "bezahlt" // in dieser Version nur in den Beispieldaten
 )
 
 var (
@@ -35,6 +39,16 @@ var (
 	// ErrVerboten: Die Person darf diesen Schritt nicht ausführen.
 	ErrVerboten = errors.New("nicht erlaubt")
 )
+
+// Aenderbar sagt, ob die reisende Person in diesem Stand Angaben zur Reise
+// ändern kann.
+func (s Stand) Aenderbar() bool { return s == Beantragt || s == Genehmigt || s.Ueberarbeitbar() }
+
+// Ueberarbeitbar: Der Antrag ruht und kann geändert neu gesendet werden.
+func (s Stand) Ueberarbeitbar() bool { return s == Abgelehnt || s == Zurueckgezogen }
+
+// Entfallen: Aus dieser Reise wird nichts mehr, oder erst nach neuem Senden.
+func (s Stand) Entfallen() bool { return s == Storniert || s.Ueberarbeitbar() }
 
 // Rolle bestimmt, was eine Person darf.
 type Rolle string
@@ -132,8 +146,14 @@ type Reise struct {
 	PflichtigNacht bool // gilt auch für das Nächtigungsgeld
 }
 
-// Erstattung ist die Summe aus Pauschalen und Belegen.
-func (r Reise) Erstattung() rules.Cent { return r.Berechnung.Pauschalen() + r.Belegsumme() }
+// Erstattung ist die Summe aus Pauschalen und Belegen, null bei einer
+// entfallenen Reise.
+func (r Reise) Erstattung() rules.Cent {
+	if r.Stand.Entfallen() {
+		return 0
+	}
+	return r.Berechnung.Pauschalen() + r.Belegsumme()
+}
 
 // Belegsumme zählt alle Belege zusammen.
 func (r Reise) Belegsumme() rules.Cent {
@@ -273,6 +293,8 @@ type Wechsel struct {
 	Version   int
 	Person    int64
 	Bemerkung string
+	// OhneBelege verlangt, dass es zur Reise keine Belege gibt.
+	OhneBelege bool
 }
 
 // Speicher legt Reisen ab. Rechte prüft der Dienst, nicht der Speicher.
@@ -293,8 +315,8 @@ type Speicher interface {
 	// noch stimmen, und vermerkt das im Verlauf.
 	SteuerSpeichern(ctx context.Context, nummer string, erlaubt Stand, s Steuerangaben) error
 
-	// ReiseAendern speichert Zeiten, Strecke, Fahrt, Nächtigung, Berechnung
-	// und steuerpflichtige Tage der Reise r.Nummer.
+	// ReiseAendern speichert Angaben, Berechnung und steuerpflichtige Tage der
+	// Reise r.Nummer und wechselt den Stand, wenn v.Nach gesetzt ist.
 	ReiseAendern(ctx context.Context, r Reise, v Vermerk) error
 
 	// BelegAnlegen trägt die neue Nummer bei den Änderungen in v ein.

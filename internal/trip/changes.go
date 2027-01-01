@@ -24,12 +24,13 @@ type Aenderung struct {
 	Beleg int64 `json:"beleg,omitempty"`
 }
 
-// Vermerk begleitet eine Änderung ohne Wechsel des Stands. Gespeichert wird
-// nur, wenn Stand und Version noch stimmen. Gibt es Änderungen, kommen sie in
-// derselben Transaktion in den Verlauf.
+// Vermerk begleitet eine Änderung. Gespeichert wird nur, wenn Stand und Version
+// noch stimmen. Gibt es Änderungen oder einen neuen Stand, kommt in derselben
+// Transaktion ein Eintrag in den Verlauf.
 type Vermerk struct {
 	Stand       Stand
-	Version     int // Länge des Verlaufs, wie in Wechsel
+	Nach        Stand // neuer Stand, leer = unverändert
+	Version     int   // Länge des Verlaufs, wie in Wechsel
 	Person      int64
 	Aenderungen []Aenderung
 }
@@ -65,28 +66,33 @@ func (r Reise) Angaben() Antrag {
 	return a
 }
 
-// Aendere hält fest, wie die genehmigte Reise tatsächlich verlaufen ist, und
-// rechnet neu. Ziel, Projekt und Zweck bleiben, wie sie genehmigt wurden.
+// Aendere speichert neue Angaben und rechnet neu. Vor der Genehmigung lässt
+// sich alles ändern. Ein abgelehnter oder zurückgezogener Antrag wird dabei neu
+// gesendet. Nach der Genehmigung geht es darum, wie die Reise tatsächlich
+// verlaufen ist: Ziel, Projekt und Zweck bleiben, wie sie genehmigt wurden.
 func (d *Dienst) Aendere(ctx context.Context, b Benutzer, nr string, a Antrag, version int) error {
 	r, err := d.erlaubt(ctx, b, nr, DarfBearbeiten)
 	if err != nil {
 		return err
 	}
-	if r.Stand != Genehmigt || len(r.Verlauf) != version {
+	if !r.Stand.Aenderbar() || len(r.Verlauf) != version {
 		return ErrStand
 	}
-	a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse
-	e, err := d.Berechne(a)
-	if err != nil {
-		return err
+	if r.Stand == Genehmigt {
+		a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse
 	}
-	if a, err = bereinige(a); err != nil {
+	a, e, err := d.pruefeAntrag(a)
+	if err != nil {
 		return err
 	}
 	neu := r
 	neu.Antrag, neu.Berechnung = a, e
 	l := d.unterschiede(r, neu)
-	if len(l) == 0 {
+	v := Vermerk{Stand: r.Stand, Version: version, Person: b.ID}
+	if r.Stand.Ueberarbeitbar() {
+		v.Nach = Beantragt
+	}
+	if len(l) == 0 && v.Nach == "" {
 		return nil // auch nicht neu rechnen, die Einstellungen können andere sein
 	}
 	if x, y := r.Berechnung.Pauschalen(), e.Pauschalen(); x != y {
@@ -97,7 +103,8 @@ func (d *Dienst) Aendere(ctx context.Context, b Benutzer, nr string, a Antrag, v
 		l = append(l, Aenderung{Feld: "Steuerpflichtig ab", Alt: tagesdatum(r.PflichtigAb)})
 		neu.PflichtigAb, neu.PflichtigNacht = "", false
 	}
-	return d.speicher.ReiseAendern(ctx, neu, Vermerk{Stand: Genehmigt, Version: version, Person: b.ID, Aenderungen: l})
+	v.Aenderungen = l
+	return d.speicher.ReiseAendern(ctx, neu, v)
 }
 
 // unterschiede vergleicht die Angaben zweier Fassungen einer Reise.
@@ -130,6 +137,10 @@ func (d *Dienst) unterschiede(alt, neu Reise) []Aenderung {
 			km = fmt.Sprintf("%d km", r.Kilometer)
 		}
 		return []Aenderung{
+			{Feld: "Ziel", Neu: fmt.Sprintf("%s (%s)", r.Ziel, d.Landname(r.Land))},
+			{Feld: "Projekt", Neu: r.Projekt},
+			{Feld: "Reisezweck", Neu: r.Zweck},
+			{Feld: "Adresse am Zielort", Neu: r.Adresse},
 			{Feld: "Abfahrt", Neu: zeit(r.Von)},
 			{Feld: "Rückkehr", Neu: zeit(r.Bis)},
 			{Feld: "Ausreise", Neu: zeit(r.Ausreise)},
@@ -159,11 +170,22 @@ func tagesdatum(s string) string {
 	return t.Format("2.1.2006")
 }
 
-// Geaendert fasst alle Änderungen zusammen: je Feld der erste alte und der
-// letzte neue Wert. Was wieder auf dem alten Wert steht, fehlt.
+// Geaendert fasst zusammen, was sich seit der letzten Entscheidung über den
+// Antrag geändert hat, also seit der Genehmigung oder, solange der Antrag
+// wartet, seit der Ablehnung: je Feld der erste alte und der letzte neue Wert.
+// Was wieder auf dem alten Wert steht, fehlt.
 func (r Reise) Geaendert() []Aenderung {
+	ab := 0
+	for i, e := range r.Verlauf {
+		if e.Nach == Abgelehnt || e.Nach == Genehmigt && i > 0 && r.Verlauf[i-1].Nach == Beantragt {
+			ab = i + 1
+		}
+	}
+	if ab == 0 && r.Stand == Beantragt {
+		return nil // noch nichts entschieden
+	}
 	var l []Aenderung
-	for _, e := range r.Verlauf {
+	for _, e := range r.Verlauf[ab:] {
 		for _, a := range e.Aenderungen {
 			i := slices.IndexFunc(l, func(x Aenderung) bool {
 				return x.Beleg == a.Beleg && (a.Beleg != 0 || x.Feld == a.Feld)

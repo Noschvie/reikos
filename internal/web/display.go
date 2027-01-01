@@ -20,10 +20,12 @@ var (
 	staende = map[trip.Stand]string{
 		trip.Beantragt: "Wartet auf Genehmigung", trip.Genehmigt: "Genehmigt",
 		trip.Eingereicht: "In Prüfung", trip.Geprueft: "Geprüft", trip.Abgelehnt: "Abgelehnt", trip.Bezahlt: "Ausbezahlt",
+		trip.Zurueckgezogen: "Zurückgezogen", trip.Storniert: "Storniert",
 	}
 	schritte = map[trip.Stand]string{
 		trip.Beantragt: "Beantragt", trip.Genehmigt: "Genehmigt", trip.Eingereicht: "Eingereicht",
 		trip.Geprueft: "Prüfung abgeschlossen", trip.Abgelehnt: "Abgelehnt", trip.Bezahlt: "Ausbezahlt",
+		trip.Zurueckgezogen: "Zurückgezogen", trip.Storniert: "Storniert",
 	}
 	wien = func() *time.Location {
 		o, err := time.LoadLocation("Europe/Vienna")
@@ -97,6 +99,9 @@ func benenne(verlauf []trip.Eintrag) []zeile {
 		z := zeile{e, schritte[e.Nach]}
 		if e.Nach == trip.Genehmigt && i > 0 && verlauf[i-1].Nach == trip.Eingereicht {
 			z.Name = "Zurückgegeben"
+		}
+		if e.Nach == trip.Beantragt && i > 0 {
+			z.Name = "Erneut beantragt"
 		}
 		if i > 0 && verlauf[i-1].Nach == e.Nach {
 			z.Name = "Steuerliche Angaben"
