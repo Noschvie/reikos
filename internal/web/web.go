@@ -4,6 +4,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -173,16 +174,64 @@ type neuSeite struct {
 	Gerechnet     bool
 	Fehler        string
 	Kacheln       []kachel
-	Ziele         []reise.Ziel
+	Vorschlaege   []reise.Ziel
+	Regionen      []region
+	AusreiseTag   string
+	EinreiseTag   string
 	Projekte      []string
 	Fahrten       []option
 	Naechtigungen []option
 }
 
+type region struct {
+	Name    string
+	Laender []regeln.Land
+}
+
+// landwahl ist eine Auswahlliste aller Länder.
+type landwahl struct {
+	ID, Name, Gewaehlt string
+	Regionen           []region
+}
+
+// Wahl baut die Auswahlliste für ein Formularfeld.
+func (n neuSeite) Wahl(id, name, gewaehlt string) landwahl {
+	return landwahl{id, name, gewaehlt, n.Regionen}
+}
+
+// etappenZeile ist eine Formularzeile für einen weiteren Ort.
+type etappenZeile struct {
+	reise.Etappe
+	Wahl landwahl
+}
+
+// Zeile baut eine Formularzeile. Ohne Angabe ist sie leer.
+func (n neuSeite) Zeile(e ...reise.Etappe) etappenZeile {
+	var z etappenZeile
+	if len(e) > 0 {
+		z.Etappe = e[0]
+	}
+	z.Wahl = n.Wahl("", "weiter_land", z.Land)
+	return z
+}
+
 // neuSeite rechnet den Antrag durch und stellt alles für die Anzeige zusammen.
 func (s *Server) neuSeite(a reise.Antrag) neuSeite {
-	n := neuSeite{Antrag: a, Ziele: reise.Ziele, Projekte: reise.Projekte}
-	for _, f := range []option{{Wert: string(regeln.Bahn), Name: "Bahn"}, {Wert: string(regeln.Privatauto), Name: "Privatauto"}, {Wert: string(regeln.Dienstwagen), Name: "Dienstwagen"}} {
+	n := neuSeite{Antrag: a, Projekte: reise.Projekte, Vorschlaege: slices.Clone(reise.Ziele)}
+	for _, l := range s.Dienst.Laender() {
+		if i := len(n.Regionen) - 1; i < 0 || n.Regionen[i].Name != l.Region {
+			n.Regionen = append(n.Regionen, region{Name: l.Region})
+		}
+		letzte := &n.Regionen[len(n.Regionen)-1]
+		letzte.Laender = append(letzte.Laender, l)
+		for _, ort := range l.Orte {
+			n.Vorschlaege = append(n.Vorschlaege, reise.Ziel{Ort: ort, Land: l.Schluessel})
+		}
+	}
+	// Meist liegt die Grenze am ersten und am letzten Reisetag.
+	n.AusreiseTag = format("2006-01-02")(cmp.Or(a.Ausreise, a.Von))
+	n.EinreiseTag = format("2006-01-02")(cmp.Or(a.Einreise, a.Bis))
+	for _, f := range []option{{Wert: string(regeln.Bahn), Name: "Bahn"}, {Wert: string(regeln.Flug), Name: "Flug"}, {Wert: string(regeln.Privatauto), Name: "Privatauto"}, {Wert: string(regeln.Dienstwagen), Name: "Dienstwagen"}} {
 		f.Gewaehlt = f.Wert == string(a.Fahrt)
 		n.Fahrten = append(n.Fahrten, f)
 	}
@@ -213,6 +262,8 @@ func antragKacheln(a reise.Antrag, e regeln.Ergebnis, ok bool) []kachel {
 	switch {
 	case e.Naechte == 0:
 		nacht.Zusatz = "keine Nächtigung"
+	case a.Naechtigung == regeln.Pauschale && e.NachtSatz == 0:
+		nacht.Zusatz = "je Nacht nach Land"
 	case a.Naechtigung == regeln.Pauschale:
 		nacht.Zusatz = e.NachtSatz.String() + " je Nacht"
 	case a.Naechtigung == regeln.Hotel:
@@ -226,6 +277,9 @@ func antragKacheln(a reise.Antrag, e regeln.Ergebnis, ok bool) []kachel {
 	case regeln.Bahn:
 		fahrt.Wert, fahrt.Zusatz = "Beleg", "Ticket hochladen"
 		offen = append(offen, "Bahn")
+	case regeln.Flug:
+		fahrt.Wert, fahrt.Zusatz = "Beleg", "Ticket hochladen"
+		offen = append(offen, "Flug")
 	}
 	summe := kachel{Name: "Pauschalen gesamt", Wert: e.Pauschalen().String(), Zusatz: "keine Belege nötig", Summe: true}
 	if len(offen) > 0 {
@@ -243,7 +297,14 @@ func dauer(e regeln.Ergebnis) kachel {
 }
 
 func taggeld(e regeln.Ergebnis) kachel {
-	return kachel{Name: "Taggeld", Wert: e.Taggeld.String(), Zusatz: e.TagSatz.String() + " je vollem Tag"}
+	k := kachel{Name: "Taggeld", Wert: e.Taggeld.String(), Zusatz: e.TagSatz.String() + " je vollem Tag"}
+	if e.TagSatz == 0 {
+		k.Zusatz = "mehrere Sätze, siehe Tagesplan"
+		if e.Taggeld == 0 {
+			k.Zusatz = "erst ab mehr als 3 Stunden"
+		}
+	}
+	return k
 }
 
 func (s *Server) neu(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +313,7 @@ func (s *Server) neu(w http.ResponseWriter, r *http.Request) {
 	mo := time.Date(jetzt.Year(), jetzt.Month(), jetzt.Day(), 0, 0, 0, 0, time.UTC)
 	mo = mo.AddDate(0, 0, 7-(int(mo.Weekday())+6)%7)
 	zeige(w, r, http.StatusOK, "neu", "Neue Reise", s.neuSeite(reise.Antrag{
-		Ziel: reise.Ziele[0].Ort, Projekt: reise.Projekte[0], Kilometer: reise.Ziele[0].Kilometer,
+		Ziel: reise.Ziele[0].Ort, Land: reise.Ziele[0].Land, Projekt: reise.Projekte[0], Kilometer: reise.Ziele[0].Kilometer,
 		Von: mo.Add(7*time.Hour + 30*time.Minute), Bis: mo.AddDate(0, 0, 2).Add(15 * time.Hour),
 		Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel,
 	}))
@@ -273,12 +334,25 @@ func liesAntrag(w http.ResponseWriter, r *http.Request) (reise.Antrag, error) {
 		}
 		return t
 	}
+	feld := func(name string, i int) string {
+		if l := f[name]; i < len(l) {
+			return l[i]
+		}
+		return ""
+	}
 	km, _ := strconv.Atoi(f.Get("kilometer"))
 	a := reise.Antrag{
-		Ziel: f.Get("ziel"), Projekt: f.Get("projekt"), Zweck: f.Get("zweck"), Adresse: f.Get("adresse"),
+		Ziel: f.Get("ziel"), Land: f.Get("land"), Ausreise: zeit("ausreise"), Einreise: zeit("einreise"), Projekt: f.Get("projekt"), Zweck: f.Get("zweck"), Adresse: f.Get("adresse"),
 		Von: zeit("von"), Bis: zeit("bis"), Kilometer: km,
 		Fahrt: regeln.Fahrt(f.Get("fahrt")), Naechtigung: regeln.Naechtigung(f.Get("naechtigung")),
 		Essen: map[string]regeln.Essen{},
+	}
+	for i, ort := range f["weiter_ort"] {
+		ab, err := time.Parse("2006-01-02T15:04", feld("weiter_tag", i)+"T"+feld("weiter_zeit", i))
+		if err != nil {
+			ab = time.Time{}
+		}
+		a.Weitere = append(a.Weitere, reise.Etappe{Ab: ab, Ort: ort, Land: feld("weiter_land", i)})
 	}
 	for _, d := range f["mittag"] {
 		a.Essen[d] = regeln.Essen{Mittag: true}
@@ -339,6 +413,7 @@ type belegEingabe struct {
 type reiseSeite struct {
 	Reise       reise.Reise
 	Kacheln     []kachel
+	Route       []string
 	Fremd       bool // gehört jemand anderem
 	Wartet      bool // auf die Genehmigung
 	Offen       bool // Belege können erfasst werden
@@ -374,7 +449,7 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	wer := werFragt(r)
 	n := reiseSeite{
-		Reise: re, Kacheln: reiseKacheln(re), Fehler: fehler, Version: len(re.Verlauf),
+		Reise: re, Kacheln: reiseKacheln(re), Route: s.route(re.Antrag), Fehler: fehler, Version: len(re.Verlauf),
 		Fremd:       re.Inhaber.ID != wer.ID,
 		Wartet:      re.Stand == reise.Beantragt,
 		Offen:       re.Stand == reise.Genehmigt && reise.DarfBearbeiten(wer, re),
@@ -390,16 +465,35 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		i := slices.IndexFunc(re.Belege, func(b reise.Beleg) bool { return strconv.FormatInt(b.ID, 10) == beleg })
 		n.Gewaehlt = &re.Belege[max(i, 0)]
 	}
-	switch z, _ := reise.FindeZiel(re.Ziel); {
+	switch {
 	case eingabe != nil:
 		n.Eingabe = *eingabe
 	case n.Gewaehlt != nil:
 		g := n.Gewaehlt
 		n.Eingabe = belegEingabe{g.Art, g.Name, strings.TrimSuffix(g.Betrag.String(), " €"), g.Steuer}
-	case !z.Ausland():
+	case !re.Ausland():
 		n.Eingabe.Steuer = 10
 	}
 	zeige(w, r, status, "reise", re.Ziel, n)
+}
+
+// route beschreibt die Länderwechsel einer Auslandsreise.
+func (s *Server) route(a reise.Antrag) []string {
+	if a.Ausreise.IsZero() {
+		return nil
+	}
+	ort := func(ab time.Time, was, ort, land string) string {
+		return fmt.Sprintf("%s %s %s (%s)", ab.Format("2.1., 15:04"), was, ort, s.Dienst.Landname(land))
+	}
+	hin, zurueck := "Grenze, weiter nach", "Grenze, zurück in Österreich"
+	if a.Fahrt == regeln.Flug {
+		hin, zurueck = "Abflug in Österreich nach", "Landung in Österreich"
+	}
+	l := []string{ort(a.Ausreise, hin, a.Ziel, a.Land)}
+	for _, e := range a.Weitere {
+		l = append(l, ort(e.Ab, "weiter nach", e.Ort, e.Land))
+	}
+	return append(l, a.Einreise.Format("2.1., 15:04 ")+zurueck)
 }
 
 func reiseKacheln(r reise.Reise) []kachel {

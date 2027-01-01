@@ -42,6 +42,7 @@ type Fahrt string
 
 const (
 	Bahn        Fahrt = "bahn"
+	Flug        Fahrt = "flug"
 	Privatauto  Fahrt = "auto"
 	Dienstwagen Fahrt = "dienst"
 )
@@ -52,19 +53,69 @@ type Essen struct {
 	Abend  bool
 }
 
+// Methode sagt, worauf sich die zwölf Zwölftel eines Taggelds beziehen.
+type Methode string
+
+const (
+	Kalendertag Methode = "kalendertag"
+	Stunden24   Methode = "24stunden"
+)
+
+// Inland ist der Schlüssel für Österreich.
+const Inland = "AT"
+
+// Land ist ein Land oder ein Ort mit eigenem Satz.
+type Land struct {
+	Schluessel string   `json:"schluessel"` // "DE", "DE-GRENZORT", ...
+	Name       string   `json:"name"`
+	Region     string   `json:"region"`
+	Orte       []string `json:"orte"` // Städte, für die genau dieser Satz gilt
+}
+
+// Halt sagt, dass die Reise ab diesem Zeitpunkt in einem anderen Land
+// weitergeht. Bei Flügen zählen Abflug und Landung im Inland.
+type Halt struct {
+	Ab   time.Time
+	Land string // Schlüssel
+}
+
 // Anfrage enthält alles, wovon die Pauschalen abhängen.
 type Anfrage struct {
-	Land string // "AT", "DE", ...
 	// Von und Bis sind Ortszeiten, abgelegt als UTC. Dadurch hat jeder
 	// Kalendertag 24 Stunden, auch bei der Zeitumstellung.
-	Von, Bis    time.Time
+	Von, Bis time.Time
+	// Route sind die Länderwechsel. Die Reise beginnt im Inland, ohne
+	// Einträge bleibt sie dort.
+	Route       []Halt
 	Essen       map[string]Essen // Schlüssel: "2027-01-18"
 	Naechtigung Naechtigung
 	Fahrt       Fahrt
 	Kilometer   int
 }
 
-// Tag ist die nachvollziehbare Berechnung eines Kalendertags.
+// Teil ist der Aufenthalt in einem Land an einem Kalendertag.
+type Teil struct {
+	Land   string
+	Name   string
+	VonMin int
+	BisMin int
+}
+
+// Dauer liefert die Minuten des Aufenthalts.
+func (t Teil) Dauer() int { return t.BisMin - t.VonMin }
+
+// Anteil ist das Taggeld für ein Land.
+type Anteil struct {
+	Land      string
+	Name      string
+	Zwoelftel int
+	Satz      Cent // voller Tagessatz
+	Abzug     Cent // für gestellte Essen
+	Betrag    Cent // nach Abzug
+}
+
+// Tag ist ein Kalendertag der Reise. Bei der 24-Stunden-Methode bleiben
+// Zwoelftel, Anteile und Betrag leer, gerechnet wird in Zeitraeume.
 type Tag struct {
 	Datum     string // "2027-01-18"
 	VonMin    int    // Minuten seit Mitternacht
@@ -72,29 +123,55 @@ type Tag struct {
 	Zwoelftel int
 	Essen     Essen
 	Betrag    Cent
+	Teile     []Teil   // fehlt bei Reisen aus älteren Versionen
+	Anteile   []Anteil // ebenso
+}
+
+// Zeitraum sind bis zu 24 Stunden Inland oder Ausland. Er kann Lücken haben,
+// wenn die Reise dazwischen auf der anderen Seite der Grenze war.
+type Zeitraum struct {
+	Von, Bis  time.Time
+	Rest      bool // Inlandsanteil einer Auslandsreise, kein fester Zeitraum
+	Zwoelftel int
+	Anteile   []Anteil
+	Betrag    Cent
+}
+
+// Nacht ist eine Nächtigung und der Satz, der dafür gilt.
+type Nacht struct {
+	Datum string // Tag, an dem die Nacht endet
+	Land  string
+	Name  string
+	Satz  Cent
 }
 
 // Ergebnis ist die Berechnung einer ganzen Reise. Es wird mit der Reise
 // gespeichert, damit sich spätere Satzänderungen nicht auf sie auswirken.
 type Ergebnis struct {
+	Methode     Methode
 	Tage        []Tag
+	Zeitraeume  []Zeitraum // nur bei der 24-Stunden-Methode
+	Nachtliste  []Nacht
 	Naechte     int
-	TagSatz     Cent // Satz am ersten Reisetag
-	NachtSatz   Cent
+	TagSatz     Cent // 0, wenn mehrere Sätze gelten
+	NachtSatz   Cent // ebenso
 	KMSatz      Cent
 	Taggeld     Cent
 	Naechtigung Cent
 	Fahrt       Cent
+	Hinweise    []string
 }
 
 // Pauschalen ist die Summe aller Beträge, die keinen Beleg brauchen.
 func (e Ergebnis) Pauschalen() Cent { return e.Taggeld + e.Naechtigung + e.Fahrt }
 
 // Regelwerk berechnet die Pauschalen einer Reise. Ein anderes Regelwerk
-// (24-Stunden-Methode, Kollektivvertrag, fremdes System) lässt sich hier
+// (Kollektivvertrag, fremdes System) lässt sich hier
 // einsetzen, ohne Oberfläche oder Speicherung zu ändern.
 type Regelwerk interface {
 	Berechne(Anfrage) (Ergebnis, error)
+	// Laender nennt alle Länder mit Sätzen, das Inland zuerst.
+	Laender() []Land
 }
 
 // Eingabefehler ist ein Fehler, den die reisende Person selbst beheben kann.

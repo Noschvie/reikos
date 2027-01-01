@@ -107,18 +107,25 @@ func (s *DB) migriere(ctx context.Context) error {
 	})
 }
 
-const spalten = `SELECT r.nummer, r.stand, r.ziel, r.projekt, r.zweck, r.adresse, r.von, r.bis, r.fahrt, r.kilometer, r.naechtigung, r.berechnung, b.id, b.name, b.rolle
+const spalten = `SELECT r.nummer, r.stand, r.ziel, r.projekt, r.zweck, r.adresse, r.von, r.bis, r.fahrt, r.kilometer, r.naechtigung, r.berechnung,
+	r.land, r.ausreise, r.einreise, r.weitere, b.id, b.name, b.rolle
 	FROM reisen r JOIN benutzer b ON b.id = r.inhaber`
 
 func lies(zeile interface{ Scan(...any) error }) (reise.Reise, error) {
 	var r reise.Reise
-	var ber []byte
+	var ber, weitere []byte
+	var aus, ein sql.NullTime
 	err := zeile.Scan(&r.Nummer, &r.Stand, &r.Ziel, &r.Projekt, &r.Zweck, &r.Adresse, &r.Von, &r.Bis, &r.Antrag.Fahrt, &r.Kilometer, &r.Antrag.Naechtigung, &ber,
+		&r.Land, &aus, &ein, &weitere,
 		&r.Inhaber.ID, &r.Inhaber.Name, &r.Inhaber.Rolle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, reise.ErrNichtGefunden
 	}
 	if err != nil {
+		return r, err
+	}
+	r.Ausreise, r.Einreise = aus.Time, ein.Time
+	if err := json.Unmarshal(weitere, &r.Weitere); err != nil {
 		return r, err
 	}
 	return r, json.Unmarshal(ber, &r.Berechnung)
@@ -209,6 +216,10 @@ func (s *DB) Anlegen(ctx context.Context, r reise.Reise) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	weitere, err := json.Marshal(append([]reise.Etappe{}, r.Weitere...)) // nie null
+	if err != nil {
+		return "", err
+	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		if r.Nummer == "" {
 			// Ohne Sperre bekämen gleichzeitige Anträge dieselbe Nummer.
@@ -223,15 +234,18 @@ func (s *DB) Anlegen(ctx context.Context, r reise.Reise) (string, error) {
 			r.Nummer = fmt.Sprintf("%s%03d", vorsatz, letzte+1)
 		}
 		var id int64
-		if err := tx.QueryRowContext(ctx, `INSERT INTO reisen (nummer, inhaber, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, r.Nummer, r.Inhaber.ID, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
-			r.Von, r.Bis, r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber)).Scan(&id); err != nil {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO reisen (nummer, inhaber, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung, land, ausreise, einreise, weitere)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, r.Nummer, r.Inhaber.ID, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
+			r.Von, r.Bis, r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber),
+			r.Land, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere)).Scan(&id); err != nil {
 			return err
 		}
 		return vermerke(ctx, tx, id, r.Inhaber.ID, r.Stand, "")
 	})
 	return r.Nummer, err
 }
+
+func zeitOderNull(t time.Time) sql.NullTime { return sql.NullTime{Time: t, Valid: !t.IsZero()} }
 
 func vermerke(ctx context.Context, tx *sql.Tx, reiseID, benutzer int64, nach reise.Stand, bemerkung string) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung) VALUES ($1,$2,$3,$4)", reiseID, benutzer, nach, bemerkung)

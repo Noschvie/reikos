@@ -51,10 +51,13 @@
 </div>
 {{end}}
 
-<section class="karte plan"><h2>Tagesplan</h2>
-{{range .Reise.Berechnung.Tage}}<div class="tag fest"><strong>{{wochentag .Datum}}</strong>{{template "balken" .}}<div class="mono">{{.Zwoelftel}}/12</div>
-<div class="essen klein">{{minuten .VonMin}} bis {{minuten .BisMin}}{{if .Essen.Mittag}} · Mittagessen gestellt{{end}}{{if .Essen.Abend}} · Abendessen gestellt{{end}}</div><div class="betrag">{{.Betrag}}</div></div>
-{{end}}</section>
+<section class="karte plan"><div class="plankopf"><div><h2>Tagesplan</h2>
+{{with .Route}}<ol class="route klein">{{range .}}<li>{{.}}</li>{{end}}</ol>{{end}}
+{{if eq .Reise.Berechnung.Methode "24stunden"}}<p class="klein">Taggeld nach der 24-Stunden-Methode</p>{{else if .Reise.Berechnung.Methode}}<p class="klein">Taggeld nach Kalendertagen</p>{{else if .Reise.Ausland}}<p class="klein">Aus einer älteren Version, ohne Grenzübertritt gerechnet</p>{{end}}</div></div>
+{{range plan .Reise.Berechnung}}<div class="tag fest"><strong>{{wochentag .Datum}}</strong>{{template "balken" .}}<div class="mono">{{if ne $.Reise.Berechnung.Methode "24stunden"}}{{.Zwoelftel}}/12{{end}}</div>
+<div class="essen klein">{{minuten .VonMin}} bis {{minuten .BisMin}}{{if .Essen.Mittag}} · Mittagessen gestellt{{end}}{{if .Essen.Abend}} · Abendessen gestellt{{end}}</div><div class="betrag">{{if ne $.Reise.Berechnung.Methode "24stunden"}}{{.Betrag}}{{end}}</div>
+{{template "laendertag" .}}</div>
+{{end}}{{template "zusatz" .Reise.Berechnung}}{{if eq .Reise.Antrag.Naechtigung "pauschal"}}{{template "naechte" .Reise.Berechnung}}{{end}}</section>
 {{with .Reise.Verlauf}}<section class="karte"><h2>Verlauf</h2><ol class="verlauf">
 {{range schritte .}}<li><span>{{.Name}}{{with .Bemerkung}}: {{.}}{{end}}</span><span class="klein">{{.Person}}, {{zeitpunkt .Zeit}}</span></li>
 {{end}}</ol></section>{{end}}

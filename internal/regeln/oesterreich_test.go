@@ -15,9 +15,23 @@ func zeit(t *testing.T, s string) time.Time {
 	return z
 }
 
+// ganz ist eine Reise, die vom ersten bis zum letzten Moment im Land bleibt.
+func ganz(t *testing.T, land, von, bis string) []Halt {
+	t.Helper()
+	if land == Inland {
+		return nil
+	}
+	return []Halt{{zeit(t, von), land}, {zeit(t, bis), Inland}}
+}
+
 func rechne(t *testing.T, a Anfrage) Ergebnis {
 	t.Helper()
-	o, err := NeuOesterreich()
+	return rechneMit(t, Kalendertag, a)
+}
+
+func rechneMit(t *testing.T, m Methode, a Anfrage) Ergebnis {
+	t.Helper()
+	o, err := NeuOesterreich(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +72,7 @@ func TestTaggeld(t *testing.T) {
 	}
 	for _, f := range faelle {
 		t.Run(f.name, func(t *testing.T) {
-			e := rechne(t, Anfrage{Land: f.land, Von: zeit(t, f.von), Bis: zeit(t, f.bis), Essen: f.essen})
+			e := rechne(t, Anfrage{Route: ganz(t, f.land, f.von, f.bis), Von: zeit(t, f.von), Bis: zeit(t, f.bis), Essen: f.essen})
 			if len(e.Tage) != len(f.zwoelftel) {
 				t.Fatalf("%d Tage, erwartet %d", len(e.Tage), len(f.zwoelftel))
 			}
@@ -75,7 +89,7 @@ func TestTaggeld(t *testing.T) {
 }
 
 func TestNaechtigungUndFahrt(t *testing.T) {
-	a := Anfrage{Land: "AT", Von: zeit(t, "2027-01-18 08:00"), Bis: zeit(t, "2027-01-20 12:00"), Kilometer: 401}
+	a := Anfrage{Von: zeit(t, "2027-01-18 08:00"), Bis: zeit(t, "2027-01-20 12:00"), Kilometer: 401}
 	faelle := []struct {
 		land         string
 		nacht        Naechtigung
@@ -88,7 +102,7 @@ func TestNaechtigungUndFahrt(t *testing.T) {
 		{"DE", Pauschale, Bahn, 5580, 0},
 	}
 	for _, f := range faelle {
-		a.Land, a.Naechtigung, a.Fahrt = f.land, f.nacht, f.fahrt
+		a.Route, a.Naechtigung, a.Fahrt = ganz(t, f.land, "2027-01-18 08:00", "2027-01-20 12:00"), f.nacht, f.fahrt
 		e := rechne(t, a)
 		if e.Naechte != 2 || e.Naechtigung != f.geld || e.Fahrt != f.fahren {
 			t.Errorf("%+v: %d Nächte, %s, %s", f, e.Naechte, e.Naechtigung, e.Fahrt)
@@ -101,13 +115,13 @@ func TestNaechtigungUndFahrt(t *testing.T) {
 
 func TestSatzwechselWaehrendDerReise(t *testing.T) {
 	// Erfundener neuer Satz, absichtlich nicht nach Datum sortiert.
-	o, err := ausJSON([]byte(`{"laender":{"AT":[
+	o, err := ausJSON([]byte(`{"laender":[{"schluessel":"AT","saetze":[
 		{"ab":"2028-01-01","tag":3600,"nacht":2000},
-		{"ab":"2025-01-01","tag":3000,"nacht":1700}]}}`))
+		{"ab":"2025-01-01","tag":3000,"nacht":1700}]}]}`), Kalendertag)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := o.Berechne(Anfrage{Land: "AT", Von: zeit(t, "2027-12-30 08:00"), Bis: zeit(t, "2028-01-01 20:00"), Naechtigung: Pauschale})
+	e, err := o.Berechne(Anfrage{Von: zeit(t, "2027-12-30 08:00"), Bis: zeit(t, "2028-01-01 20:00"), Naechtigung: Pauschale})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,16 +131,21 @@ func TestSatzwechselWaehrendDerReise(t *testing.T) {
 }
 
 func TestEingabefehler(t *testing.T) {
-	o, _ := NeuOesterreich()
-	gut := Anfrage{Land: "AT", Von: zeit(t, "2027-01-01 08:00"), Bis: zeit(t, "2027-01-30 20:00")}
+	o, _ := NeuOesterreich(Kalendertag)
+	gut := Anfrage{Von: zeit(t, "2027-01-01 08:00"), Bis: zeit(t, "2027-01-30 20:00")}
 	if _, err := o.Berechne(gut); err != nil {
 		t.Fatalf("30 Reisetage müssen gehen: %v", err)
 	}
 	faelle := map[string]func(*Anfrage){
-		"ohne Zeit":          func(a *Anfrage) { a.Bis = time.Time{} },
-		"Ende vor Beginn":    func(a *Anfrage) { a.Bis = a.Von },
-		"31 Reisetage":       func(a *Anfrage) { a.Bis = zeit(t, "2027-01-31 00:01") },
-		"unbekanntes Land":   func(a *Anfrage) { a.Land = "XX" },
+		"ohne Zeit":            func(a *Anfrage) { a.Bis = time.Time{} },
+		"Ende vor Beginn":      func(a *Anfrage) { a.Bis = a.Von },
+		"31 Reisetage":         func(a *Anfrage) { a.Bis = zeit(t, "2027-01-31 00:01") },
+		"unbekanntes Land":     func(a *Anfrage) { a.Route = []Halt{{a.Von, "XX"}} },
+		"Grenze vor Abfahrt":   func(a *Anfrage) { a.Route = []Halt{{a.Von.Add(-time.Minute), "DE"}} },
+		"Grenze nach Rückkehr": func(a *Anfrage) { a.Route = []Halt{{a.Bis.Add(time.Minute), "DE"}} },
+		"Grenzen vertauscht": func(a *Anfrage) {
+			a.Route = []Halt{{a.Von.Add(9 * time.Hour), "DE"}, {a.Von.Add(8 * time.Hour), Inland}}
+		},
 		"vor erstem Satz":    func(a *Anfrage) { a.Von, a.Bis = zeit(t, "2024-12-30 08:00"), zeit(t, "2024-12-31 08:00") },
 		"ohne Kilometer":     func(a *Anfrage) { a.Fahrt = Privatauto },
 		"zu viele Kilometer": func(a *Anfrage) { a.Fahrt, a.Kilometer = Privatauto, 5001 },

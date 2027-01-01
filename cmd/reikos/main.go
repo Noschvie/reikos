@@ -89,7 +89,7 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
-	werk, err := regeln.NeuOesterreich()
+	werk, err := regeln.NeuOesterreich(regeln.Methode(cmp.Or(os.Getenv("TAGGELD_METHODE"), string(regeln.Kalendertag))))
 	if err != nil {
 		return err
 	}

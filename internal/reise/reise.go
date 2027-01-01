@@ -62,40 +62,54 @@ type Eintrag struct {
 	Bemerkung string
 }
 
-// Ziel ist ein auswählbarer Zielort.
+// Ziel ist ein Vorschlag für den Zielort. Andere Orte sind ebenso möglich.
 type Ziel struct {
 	Ort       string
-	Land      string
-	LandName  string
-	Kilometer int // Vorschlag für hin und zurück ab Wien
+	Land      string // Schlüssel im Regelwerk
+	Kilometer int    // Vorschlag für hin und zurück ab Wien, 0 = keiner
 }
-
-// Ausland sagt, ob eine A1-Bescheinigung nötig ist.
-func (z Ziel) Ausland() bool { return z.Land != "AT" }
 
 // Ziele und Projekte sind Beispieldaten.
 var (
 	Ziele = []Ziel{
-		{"Graz", "AT", "Österreich", 400},
-		{"Linz", "AT", "Österreich", 370},
-		{"Salzburg", "AT", "Österreich", 590},
-		{"München", "DE", "Deutschland", 870},
+		{"Graz", regeln.Inland, 400},
+		{"Linz", regeln.Inland, 370},
+		{"Salzburg", regeln.Inland, 590},
+		{"München", "DE", 870},
+		{"Berlin", "DE", 0},
+		{"Frankfurt", "DE", 0},
+		{"Zürich", "CH", 0},
+		{"Prag", "CZ", 0},
 	}
 	Projekte = []string{"2041 Kundenportal", "1007 Vertrieb", "1003 Weiterbildung"}
 )
 
+// Etappe ist ein weiterer Ort, an dem die Person auf derselben Reise arbeitet.
+type Etappe struct {
+	Ab   time.Time `json:"ab"`
+	Ort  string    `json:"ort"`
+	Land string    `json:"land"`
+}
+
 // Antrag sind die Eingaben beim Anlegen einer Reise.
 type Antrag struct {
-	Ziel        string
+	Ziel        string // Ort
+	Land        string // Schlüssel im Regelwerk
 	Projekt     string
 	Zweck       string
 	Adresse     string // nur bei Auslandsreisen, für die A1-Bescheinigung
 	Von, Bis    time.Time
+	Ausreise    time.Time // nur bei Auslandsreisen, wie Einreise und Weitere
+	Weitere     []Etappe
+	Einreise    time.Time
 	Fahrt       regeln.Fahrt
 	Kilometer   int
 	Naechtigung regeln.Naechtigung
 	Essen       map[string]regeln.Essen
 }
+
+// Ausland sagt, ob das Ziel im Ausland liegt.
+func (a Antrag) Ausland() bool { return a.Land != regeln.Inland }
 
 // Reise ist eine gespeicherte Reise samt ihrer festgehaltenen Berechnung.
 type Reise struct {
@@ -133,6 +147,9 @@ func (r Reise) Fehlende() []string {
 	if r.Antrag.Fahrt == regeln.Bahn && !hat[ArtBahn] {
 		f = append(f, "Bahnticket")
 	}
+	if r.Antrag.Fahrt == regeln.Flug && !hat[ArtFlug] {
+		f = append(f, "Flugticket")
+	}
 	return f
 }
 
@@ -142,6 +159,7 @@ type Art string
 const (
 	ArtHotel    Art = "hotel"
 	ArtBahn     Art = "bahn"
+	ArtFlug     Art = "flug"
 	ArtTaxi     Art = "taxi"
 	ArtSonstige Art = "sonstige"
 )
@@ -150,7 +168,7 @@ const (
 var Arten = []struct {
 	Art  Art
 	Name string
-}{{ArtHotel, "Hotel"}, {ArtBahn, "Bahnticket"}, {ArtTaxi, "Taxi"}, {ArtSonstige, "Sonstiges"}}
+}{{ArtHotel, "Hotel"}, {ArtBahn, "Bahnticket"}, {ArtFlug, "Flugticket"}, {ArtTaxi, "Taxi"}, {ArtSonstige, "Sonstiges"}}
 
 // Steuersaetze sind die wählbaren Umsatzsteuersätze in Prozent.
 var Steuersaetze = []int{0, 10, 13, 20}

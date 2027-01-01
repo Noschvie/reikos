@@ -42,6 +42,17 @@ Für beide gleichzeitig ein zweites Browserprofil oder ein privates Fenster verw
 6. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
 7. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
 
+### Auslandsreise testen
+
+Als `reisender` eine **Neue Reise** anlegen:
+
+1. Zielort **Frankfurt** wählen. Das Land springt auf Deutschland, die Felder für den Grenzübertritt erscheinen.
+2. Abfahrt 18.1.2027 um 05:00, Rückkehr am selben Tag um 16:30, Verkehrsmittel **Flug**, Abflug 08:00, Landung 15:00. Ergebnis: **33,09 €** (5/12 Österreich 12,50 €, 7/12 Deutschland 20,59 €). Das ist das Flugbeispiel der Lohnsteuerrichtlinien.
+3. Abfahrt auf 07:00 ändern, Rückkehr auf 19.1.2027 um 18:10, Verkehrsmittel **Dienstwagen**, Ausreise 11:15, Einreise am 19.1. um 15:00. Ergebnis beim Taggeld: **70,60 €**.
+4. Am Montag beide Essen anhaken: Aus 35,30 € werden 11,77 €.
+5. **Weiteren Ort hinzufügen:** Zürich, ab 19.1. um 10:00. Der Balken am Dienstag zeigt zwei Länder, das Taggeld wird geteilt.
+6. Dasselbe am Handy.
+
 ## Anmeldung
 
 Die Rolle kommt aus den LDAP-Gruppen (`LDAP_GRUPPE_REISENDE`, `LDAP_GRUPPE_ABRECHNER`) und wird bei jeder Anmeldung neu gelesen. Wer in keiner der beiden Gruppen ist, kommt nicht hinein. Konten hängen an der festen Kennung im Verzeichnis (`entryUUID`), nicht an Name oder E-Mail-Adresse. Eine Sitzung gilt 12 Stunden. Nach zehn Fehlversuchen ist ein Benutzername bis zu fünf Minuten gesperrt.
@@ -73,25 +84,51 @@ Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem A
 
 ## Was gerechnet wird
 
-- **Taggeld Inland:** 30 €. Dauert die Reise über 3 Stunden, zählt je Kalendertag jede angefangene Stunde ein Zwölftel, höchstens zwölf. Je gestelltem Mittag- oder Abendessen minus 15 €, nie unter null.
-- **Taggeld Ausland:** bisher nur Deutschland, 35,30 €. Ein gestelltes Essen kürzt nicht, bei zwei bleibt ein Drittel.
-- **Nächtigungsgeld:** 17 €, Deutschland 27,90 €. Entfällt bei Hotelrechnung oder gestelltem Quartier.
+- **Taggeld Inland:** 30 €. Dauert die Reise über 3 Stunden, zählt jede angefangene Stunde ein Zwölftel, höchstens zwölf je Kalendertag oder je 24 Stunden. Je gestelltem Mittag- oder Abendessen minus 15 €, nie unter null.
+- **Taggeld Ausland:** 173 Länder- und Ortssätze. Der Auslandssatz gilt vom Grenzübertritt bei der Ausreise bis zur Einreise, bei Flügen vom Abflug bis zur Landung am inländischen Flughafen. Das Inland bekommt die Zwölftel, die übrig bleiben. Dauert der Aufenthalt im Ausland höchstens 3 Stunden, gilt dafür der Inlandssatz. Ein gestelltes Essen kürzt nicht, bei zwei bleibt ein Drittel.
+- **Nächtigungsgeld:** 17 € im Inland, sonst der Satz des Landes, in dem der größte Teil der Nacht liegt. Entfällt bei Hotelrechnung oder gestelltem Quartier.
 - **Kilometergeld:** 0,50 € für Pkw.
+
+`TAGGELD_METHODE` in der `.env` legt fest, ob nach Kalendertagen (`kalendertag`, vorbelegt) oder nach 24 Stunden (`24stunden`) gerechnet wird. Die Einstellung gilt nur für neue Reisen. Das Beispiel Wien–Frankfurt mit dem Auto aus den Lohnsteuerrichtlinien (Montag 7:00 bis Dienstag 18:10, Grenze 11:15 und 15:00) ergibt 70,60 € nach Kalendertagen und 67,07 € nach 24 Stunden.
+
+### Quellen
+
+| Was | Quelle |
+|---|---|
+| Auslandssätze | [Verordnung über die Reisezulagen im Ausland](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=20001671), BGBl. II Nr. 434/2001, zuletzt geändert durch BGBl. I Nr. 143/2024. Abgeglichen mit der [Liste der WKO](https://www.wko.at/sbg/entlohnung/auslandsreise-kostensaetze), Stand 1.1.2026 |
+| Inlandssätze | [§ 26 Z 4 EStG 1988](https://ris.bka.gv.at/Dokumente/Bundesnormen/NOR40279890/NOR40279890.html) |
+| Aufteilung, Flug, Essen, Beispiele | [Lohnsteuerrichtlinien 2002, Rz 722 bis 729](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3___2/) (Abdruck im Linde Verlag) |
+| Nächtigung, Grenzorte | § 25 und § 25d der Reisegebührenvorschrift. Grenzort: Ortsgrenze höchstens 15 km Luftlinie von der Bundesgrenze |
+
+Abgerufen am 1.1.2027. Ein neuer Satz kommt in `internal/regeln/saetze.json` als weiterer Eintrag mit eigenem Datum `ab` dazu, der alte bleibt stehen.
 
 ## Vereinfacht oder noch nicht enthalten
 
-Die Regeln sind nicht von einer Personalverrechnung geprüft.
+Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu denen die Quellen nichts sagen:**
 
-- Auslandsreisen ohne Grenzübertritt: Der Auslandssatz gilt für die ganze Reise, der Inlandsanteil fehlt. Eine Reise hat genau ein Zielland.
-- Nur Kalendertage, keine 24-Stunden-Methode.
-- Die Kürzung um 15 € je Essen gilt auch an angebrochenen Tagen voll. Das ist eine Annahme.
-- Jeder Wechsel des Kalendertags zählt als Nacht.
-- Höchstens 30 Reisetage, daher keine Kürzung ab dem 31. Tag.
+- Arbeitet jemand an einem Tag in mehreren Ländern, werden die Auslandszwölftel nach Aufenthaltsdauer geteilt.
+- Mittagessen gilt als 12 Uhr, Abendessen als 19 Uhr. Das entscheidet, ob ein Essen den Inlands- oder den Auslandsanteil kürzt.
+- Die Kürzung um 15 € je Essen gilt auch an angebrochenen Tagen voll.
+- Für die 3-Stunden-Grenze zählen mehrere Länder ohne Heimkehr dazwischen zusammen.
+- Als Nacht zählen 22 bis 6 Uhr. Jeder Wechsel des Kalendertags zählt als Nacht.
+
+**Kollektivvertrag:** Gerechnet wird nach dem Steuerrecht, nicht nach einem Kollektivvertrag. Offene Fragen zum [IT-Kollektivvertrag 2026](https://www.gpa.at/content/dam/gpa/downloads/kollektivvertrag/elektro,-it,-telekom/it/2026/Kollektivvertrag_IT_2026.pdf), § 8 Abs. 3:
+
+- Er spricht von „jedem vollen Kalendertag“. Ist damit die Abrechnung nach Kalendertagen vorgegeben?
+- Kein Taggeld für Reisen „bis zu drei Stunden an einem Kalendertag“. Entfällt es damit auch am An- oder Abreisetag mit höchstens 3 Stunden? Hier zählt die Dauer der ganzen Reise.
+- Ab dem 31. Tag am selben Ort minus 25 %. Hier fehlt das, Reisen sind auf 30 Tage begrenzt.
+- Die Sätze ab 2025 gelten laut Fußnote erst für Dienstreisen ab 1.4.2026. Für frühere Reisen wird hier zu viel gerechnet.
+
+**Nicht enthalten:**
+
+- Für Länder ohne eigenen Satz in der Verordnung ist keine Reise möglich. Die Verordnung führt noch „Jugoslawien“, aber zum Beispiel nicht Serbien.
+- Ob ein Ort ein Grenzort ist, prüft das Programm nicht.
+- Alle Zeiten sind österreichische Zeit. Die Zeitumstellung bleibt unberücksichtigt.
 - Kein steuerpflichtiger Anteil, keine Vorsteuer aus Taggeldern, keine Jahresgrenze und keine Mitfahrenden beim Kilometergeld.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
 - Nach dem Absenden ist eine Reise nicht mehr änderbar. Buchen, Auszahlen, Export und Vorschüsse fehlen.
-- Vier Zielorte und drei Projekte sind fest eingetragen (`internal/reise/reise.go`).
+- Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/reise/reise.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
 - Keine Verwaltung, keine Vertretung, keine Benachrichtigung per E-Mail.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.

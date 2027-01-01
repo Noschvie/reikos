@@ -7,11 +7,15 @@
 <section class="karte">
 <h2>Ziel und Zweck</h2>
 <div class="halb">
-<div class="feld"><label for="ziel">Zielort</label><select id="ziel" name="ziel" class="eingabe">{{range .Ziele}}<option value="{{.Ort}}" data-km="{{.Kilometer}}"{{if .Ausland}} data-ausland{{end}}{{if eq .Ort $.Antrag.Ziel}} selected{{end}}>{{.Ort}}, {{.LandName}}</option>{{end}}</select></div>
+<div class="feld"><label for="ziel">Zielort</label><input id="ziel" name="ziel" class="eingabe ort" list="orte" maxlength="200" autocomplete="off" value="{{.Antrag.Ziel}}"></div>
+<div class="feld"><label for="land">Land oder Ort mit eigenem Satz</label>{{template "laender" .Wahl "land" "land" .Antrag.Land}}</div>
+</div>
+<datalist id="orte">{{range .Vorschlaege}}<option value="{{.Ort}}" data-land="{{.Land}}"{{with .Kilometer}} data-km="{{.}}"{{end}}></option>{{end}}</datalist>
+<div class="halb">
 <div class="feld"><label for="projekt">Projekt</label><select id="projekt" name="projekt" class="eingabe">{{range .Projekte}}<option{{if eq . $.Antrag.Projekt}} selected{{end}}>{{.}}</option>{{end}}</select></div>
 </div>
 <div class="feld"><label for="zweck">Reisezweck</label><input id="zweck" name="zweck" class="eingabe" maxlength="200" value="{{.Antrag.Zweck}}" placeholder="z. B. Workshop beim Kunden"></div>
-<div class="hinweis nur-ausland"><span><b>A1-Bescheinigung nötig.</b> Für Reisen in die EU braucht die Personalabteilung die Adresse am Zielort.</span></div>
+<div class="hinweis nur-ausland"><span><b>A1-Bescheinigung nötig.</b> Bei Reisen in EU, EWR oder Schweiz braucht die Personalabteilung die Adresse am Zielort.</span></div>
 <div class="feld nur-ausland"><label for="adresse">Name und Adresse am Zielort</label><input id="adresse" name="adresse" class="eingabe" maxlength="200" value="{{.Antrag.Adresse}}" placeholder="Firma, Straße, PLZ und Ort"></div>
 </section>
 
@@ -28,9 +32,20 @@
 </section>
 </div>
 
+<section class="karte nur-ausland">
+<div><h2><span class="ohne-flug">Grenzübertritt</span><span class="bei-flug">Abflug und Landung</span></h2><p class="klein"><span class="ohne-flug">Ab der Grenze gilt der Auslandssatz. Alle Zeiten in österreichischer Zeit.</span><span class="bei-flug">Der Auslandssatz gilt vom Abflug bis zur Landung am österreichischen Flughafen. Alle Zeiten in österreichischer Zeit.</span></p></div>
+<div class="halb">
+<div class="feld"><label for="ausreise-zeit"><span class="ohne-flug">Ausreise aus Österreich</span><span class="bei-flug">Abflug in Österreich</span></label><div class="datum"><input id="ausreise-tag" name="ausreise_tag" class="eingabe" type="date" aria-label="Tag der Ausreise" value="{{.AusreiseTag}}"><input id="ausreise-zeit" name="ausreise_zeit" class="eingabe" type="time" value="{{uhr .Antrag.Ausreise}}"></div></div>
+<div class="feld"><label for="einreise-zeit"><span class="ohne-flug">Einreise nach Österreich</span><span class="bei-flug">Landung in Österreich</span></label><div class="datum"><input id="einreise-tag" name="einreise_tag" class="eingabe" type="date" aria-label="Tag der Einreise" value="{{.EinreiseTag}}"><input id="einreise-zeit" name="einreise_zeit" class="eingabe" type="time" value="{{uhr .Antrag.Einreise}}"></div></div>
+</div>
+<div id="etappen">{{range .Antrag.Weitere}}{{template "etappe" $.Zeile .}}{{end}}</div>
+<template id="etappe-leer">{{template "etappe" .Zeile}}</template>
+<div class="zeile"><button class="knopf" type="button" id="etappe-neu">Weiteren Ort hinzufügen</button><span class="klein hilfe">Nur Orte, an denen du auch arbeitest. Länder, durch die du nur durchfährst, zählen nicht.</span></div>
+</section>
+
 <section class="karte plan">
 <div class="plankopf">
-<div><h2>Tagesplan</h2><p class="klein">Je angefangener Stunde ein Zwölftel. Gestellte Essen hier anhaken.</p></div>
+<div><h2>Tagesplan</h2><p class="klein">{{if eq .Ergebnis.Methode "24stunden"}}Je angefangener Stunde ein Zwölftel, höchstens zwölf in 24 Stunden.{{else}}Je angefangener Stunde ein Zwölftel, höchstens zwölf am Tag.{{end}} Gestellte Essen hier anhaken.</p></div>
 <div class="zeile"><span class="name" id="nacht-name">Nächtigung</span><div class="wahl" role="radiogroup" aria-labelledby="nacht-name">{{range .Naechtigungen}}<label><input type="radio" id="nacht-{{.Wert}}" name="naechtigung" value="{{.Wert}}"{{if .Gewaehlt}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div></div>
 </div>
 <div class="tag achse" aria-hidden="true"><span></span><span class="klein"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></span></div>
@@ -57,11 +72,24 @@
 {{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>
 {{end}}</section>{{end}}
 
-{{define "tage"}}<div id="tage">{{range .Ergebnis.Tage}}
+{{define "tage"}}<div id="tage">{{range plan .Ergebnis}}
 <div class="tag">
 <strong>{{wochentag .Datum}}</strong>
 {{template "balken" .}}
-<div class="mono">{{.Zwoelftel}}/12</div>
+<div class="mono">{{if ne $.Ergebnis.Methode "24stunden"}}{{.Zwoelftel}}/12{{end}}</div>
 <div class="essen"><label class="haken"><input type="checkbox" id="mittag-{{.Datum}}" name="mittag" value="{{.Datum}}"{{if .Essen.Mittag}} checked{{end}}>Mittagessen</label><label class="haken"><input type="checkbox" id="abend-{{.Datum}}" name="abend" value="{{.Datum}}"{{if .Essen.Abend}} checked{{end}}>Abendessen</label></div>
-<div class="betrag">{{.Betrag}}</div>
-</div>{{end}}</div>{{end}}
+<div class="betrag">{{if ne $.Ergebnis.Methode "24stunden"}}{{.Betrag}}{{end}}</div>
+{{template "laendertag" .}}
+</div>{{end}}
+{{template "zusatz" .Ergebnis}}
+{{if and .Ergebnis.Naechte (eq .Antrag.Naechtigung "pauschal")}}{{template "naechte" .Ergebnis}}{{end}}
+</div>{{end}}
+
+{{define "laender"}}<select{{with .ID}} id="{{.}}"{{else}} aria-label="Land oder Ort mit eigenem Satz"{{end}} name="{{.Name}}" class="eingabe land"><option value="">Bitte wählen</option>{{range .Regionen}}<optgroup label="{{.Name}}">{{range .Laender}}<option value="{{.Schluessel}}"{{if eq .Schluessel $.Gewaehlt}} selected{{end}}>{{.Name}}</option>{{end}}</optgroup>{{end}}</select>{{end}}
+
+{{define "etappe"}}<div class="etappe">
+<label class="feld"><span>Weiterer Ort</span><input name="weiter_ort" class="eingabe ort" list="orte" maxlength="200" autocomplete="off" value="{{.Ort}}"></label>
+<label class="feld"><span>Land oder Ort mit eigenem Satz</span>{{template "laender" .Wahl}}</label>
+<div class="feld"><span class="name">Dort ab</span><div class="datum"><input name="weiter_tag" class="eingabe" type="date" aria-label="Tag des Wechsels" value="{{tag .Ab}}"><input name="weiter_zeit" class="eingabe" type="time" aria-label="Uhrzeit des Wechsels" value="{{uhr .Ab}}"></div></div>
+<button class="knopf entfernen" type="button">Entfernen</button>
+</div>{{end}}

@@ -38,7 +38,7 @@ func (pruefer) Pruefe(_ context.Context, name, passwort string) (anmeldung.Perso
 func server(t *testing.T) *httptest.Server {
 	t.Helper()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
-	werk, err := regeln.NeuOesterreich()
+	werk, err := regeln.NeuOesterreich(regeln.Kalendertag)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func enthaelt(t *testing.T, text string, teile ...string) {
 }
 
 func formular() url.Values {
-	return url.Values{"ziel": {"Graz"}, "projekt": {"2041 Kundenportal"}, "zweck": {"<b>Workshop</b>"},
+	return url.Values{"ziel": {"Graz"}, "land": {"AT"}, "projekt": {"2041 Kundenportal"}, "zweck": {"<b>Workshop</b>"},
 		"von_tag": {"2027-01-18"}, "von_zeit": {"07:30"}, "bis_tag": {"2027-01-20"}, "bis_zeit": {"15:10"},
 		"fahrt": {"bahn"}, "naechtigung": {"pauschal"}, "kilometer": {"400"}, "mittag": {"2027-01-19"}}
 }
@@ -338,5 +338,49 @@ func TestZeitraum(t *testing.T) {
 		if s := zeitraum(z[0], z[1]); s != soll {
 			t.Errorf("%q, erwartet %q", s, soll)
 		}
+	}
+}
+
+func TestAuslandsreise(t *testing.T) {
+	h := server(t)
+	c := browser(t, h, "reisender")
+	// Flug nach dem Beispiel zu Rz 728 der Lohnsteuerrichtlinien.
+	f := url.Values{"ziel": {"Frankfurt"}, "land": {"DE"}, "projekt": {"2041 Kundenportal"}, "zweck": {"Workshop"}, "adresse": {"Muster GmbH"},
+		"von_tag": {"2027-01-18"}, "von_zeit": {"05:00"}, "bis_tag": {"2027-01-18"}, "bis_zeit": {"16:30"},
+		"ausreise_tag": {"2027-01-18"}, "einreise_tag": {"2027-01-18"}, "einreise_zeit": {"15:00"},
+		"fahrt": {"flug"}, "naechtigung": {"pauschal"}, "mittag": {"2027-01-18"}}
+	r, err := c.PostForm(h.URL+"/reisen", f)
+	status, text, _ := hole(t, r, err)
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("ohne Abflugzeit: %d", status)
+	}
+	enthaelt(t, text, "Uhrzeit für den Abflug in Österreich")
+
+	f.Set("ausreise_zeit", "08:00")
+	r, err = c.PostForm(h.URL+"/reisen/vorschau", f)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "33,09 €", "Österreich: 5/12 von 30,00 € = 12,50 €", "Deutschland: 7/12 von 35,30 € = 20,59 €", "Deutschland 08:00 bis 15:00")
+
+	r, err = c.PostForm(h.URL+"/reisen", f)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "33,09 €", "18.1., 08:00 Abflug in Österreich nach Frankfurt (Deutschland)", "18.1., 15:00 Landung in Österreich", "nach Kalendertagen")
+
+	// Zweites Land, unvollständig und vollständig.
+	f["weiter_ort"], f["weiter_land"], f["weiter_tag"], f["weiter_zeit"] = []string{"Zürich"}, []string{"CH"}, []string{"2027-01-18"}, []string{""}
+	r, err = c.PostForm(h.URL+"/reisen", f)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "bei jedem weiteren Ort", `value="Zürich"`)
+	f.Set("weiter_zeit", "12:00")
+	r, err = c.PostForm(h.URL+"/reisen", f)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "18.1., 12:00 weiter nach Zürich (Schweiz)", "Deutschland: 4/12", "Schweiz: 3/12")
+
+	// Im Inland zählen übrig gebliebene Angaben zur Grenze nicht.
+	f.Set("land", "AT")
+	r, err = c.PostForm(h.URL+"/reisen", f)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "Österreich: 12/12 von 30,00 €")
+	if strings.Contains(text, "Landung in") || strings.Contains(text, "Zürich") {
+		t.Error("Grenzübertritt bei einer Inlandsreise")
 	}
 }

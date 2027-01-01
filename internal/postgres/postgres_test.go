@@ -3,11 +3,15 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"os"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Noschvie/reikos/internal/anmeldung"
 	"github.com/Noschvie/reikos/internal/pgtest"
@@ -26,9 +30,19 @@ func muss(t *testing.T, err error) {
 }
 
 func antrag() reise.Antrag {
-	return reise.Antrag{Ziel: "Graz", Projekt: reise.Projekte[0], Zweck: "Workshop",
+	return reise.Antrag{Ziel: "Graz", Land: regeln.Inland, Projekt: reise.Projekte[0], Zweck: "Workshop",
 		Von: time.Date(2027, 1, 18, 7, 30, 0, 0, time.UTC), Bis: time.Date(2027, 1, 20, 15, 10, 0, 0, time.UTC),
 		Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel, Essen: map[string]regeln.Essen{"2027-01-19": {Mittag: true}}}
+}
+
+// auslandsantrag führt nach München und Zürich.
+func auslandsantrag() reise.Antrag {
+	a := antrag()
+	a.Ziel, a.Land, a.Adresse = "München", "DE", "Muster GmbH"
+	a.Ausreise = time.Date(2027, 1, 18, 10, 20, 0, 0, time.UTC)
+	a.Weitere = []reise.Etappe{{Ab: time.Date(2027, 1, 19, 13, 0, 0, 0, time.UTC), Ort: "Zürich", Land: "CH"}}
+	a.Einreise = time.Date(2027, 1, 20, 12, 15, 0, 0, time.UTC)
+	return a
 }
 
 func benutzer(t *testing.T, db *postgres.DB, kennung string, rolle reise.Rolle) reise.Benutzer {
@@ -40,7 +54,7 @@ func benutzer(t *testing.T, db *postgres.DB, kennung string, rolle reise.Rolle) 
 
 func dienst(t *testing.T, db *postgres.DB) *reise.Dienst {
 	t.Helper()
-	o, err := regeln.NeuOesterreich()
+	o, err := regeln.NeuOesterreich(regeln.Kalendertag)
 	muss(t, err)
 	return reise.NeuerDienst(o, db)
 }
@@ -277,6 +291,8 @@ func TestBerechnungBleibtFest(t *testing.T) {
 
 type anderesRegelwerk struct{}
 
+func (anderesRegelwerk) Laender() []regeln.Land { return nil }
+
 func (anderesRegelwerk) Berechne(regeln.Anfrage) (regeln.Ergebnis, error) {
 	return regeln.Ergebnis{Taggeld: 1}, nil
 }
@@ -304,12 +320,19 @@ func TestPflichtangaben(t *testing.T) {
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d, rene := dienst(t, db), benutzer(t, db, "rene", reise.Reisender)
 	for name, aendere := range map[string]func(*reise.Antrag){
-		"Zweck leer":           func(a *reise.Antrag) { a.Zweck = "  " },
-		"Ausland ohne Adresse": func(a *reise.Antrag) { a.Ziel = "München" },
-		"Ziel unbekannt":       func(a *reise.Antrag) { a.Ziel = "Atlantis" },
-		"Projekt unbekannt":    func(a *reise.Antrag) { a.Projekt = "x" },
-		"Fahrt unbekannt":      func(a *reise.Antrag) { a.Fahrt = "ufo" },
-		"Nächtigung unbekannt": func(a *reise.Antrag) { a.Naechtigung = "" },
+		"Zweck leer":             func(a *reise.Antrag) { a.Zweck = "  " },
+		"Ausland ohne Adresse":   func(a *reise.Antrag) { *a = auslandsantrag(); a.Adresse = "" },
+		"ohne Ort":               func(a *reise.Antrag) { a.Ziel = " " },
+		"ohne Land":              func(a *reise.Antrag) { a.Land = "" },
+		"unbekanntes Land":       func(a *reise.Antrag) { *a = auslandsantrag(); a.Land = "XX" },
+		"ohne Ausreise":          func(a *reise.Antrag) { *a = auslandsantrag(); a.Ausreise = time.Time{} },
+		"ohne Einreise":          func(a *reise.Antrag) { *a = auslandsantrag(); a.Einreise = time.Time{} },
+		"weiterer Ort ohne Name": func(a *reise.Antrag) { *a = auslandsantrag(); a.Weitere[0].Ort = "" },
+		"weiterer Ort ohne Land": func(a *reise.Antrag) { *a = auslandsantrag(); a.Weitere[0].Land = "" },
+		"zu viele weitere Orte":  func(a *reise.Antrag) { *a = auslandsantrag(); a.Weitere = slices.Repeat(a.Weitere, 11) },
+		"Projekt unbekannt":      func(a *reise.Antrag) { a.Projekt = "x" },
+		"Fahrt unbekannt":        func(a *reise.Antrag) { a.Fahrt = "ufo" },
+		"Nächtigung unbekannt":   func(a *reise.Antrag) { a.Naechtigung = "" },
 	} {
 		a := antrag()
 		aendere(&a)
@@ -405,4 +428,52 @@ func TestMigrationGleichzeitig(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestAuslandsreiseSpeichern(t *testing.T) {
+	ctx := context.Background()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	d := dienst(t, db)
+	rene := benutzer(t, db, "rene", reise.Reisender)
+	soll := auslandsantrag()
+	nr, err := d.Beantrage(ctx, rene, soll)
+	muss(t, err)
+	r, err := d.Reise(ctx, rene, nr)
+	muss(t, err)
+	if r.Land != "DE" || !r.Ausreise.Equal(soll.Ausreise) || !r.Einreise.Equal(soll.Einreise) || !reflect.DeepEqual(r.Weitere, soll.Weitere) {
+		t.Errorf("%+v", r.Antrag)
+	}
+	neu, err := d.Berechne(soll)
+	muss(t, err)
+	if !reflect.DeepEqual(r.Berechnung, neu) {
+		t.Errorf("gespeichert %+v\nneu %+v", r.Berechnung, neu)
+	}
+}
+
+// Reisen aus der Version ohne Grenzübertritt behalten ihre Beträge.
+func TestMigrationAlterReisen(t *testing.T) {
+	ctx := context.Background()
+	adresse := pgtest.Adresse(t)
+	c, err := pgx.Connect(ctx, adresse)
+	muss(t, err)
+	defer c.Close(ctx)
+	alt, err := os.ReadFile("schritte/001_start.sql")
+	muss(t, err)
+	_, err = c.Exec(ctx, string(alt)+`;
+		CREATE TABLE schritte (nummer integer PRIMARY KEY, zeit timestamptz NOT NULL DEFAULT now());
+		INSERT INTO schritte (nummer) VALUES (1);
+		INSERT INTO benutzer (anbieter, kennung, name, rolle) VALUES ('test', 'rene', 'rene', 'reisender');
+		INSERT INTO reisen (nummer, inhaber, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung)
+		SELECT nr, 1, 'genehmigt', ziel, 'p', 'z', '', '2027-01-18 08:00', '2027-01-18 20:00', 'bahn', 0, 'hotel',
+			'{"Tage":[{"Datum":"2027-01-18","VonMin":480,"BisMin":1200,"Zwoelftel":12,"Essen":{"Mittag":false,"Abend":false},"Betrag":3530}],"Naechte":0,"TagSatz":3530,"NachtSatz":2790,"KMSatz":0,"Taggeld":3530,"Naechtigung":0,"Fahrt":0}'
+		FROM (VALUES ('R-2027-001', 'München'), ('R-2027-002', 'Graz')) v(nr, ziel)`)
+	muss(t, err)
+	db := pgtest.Oeffne(t, adresse)
+	for nr, land := range map[string]string{"R-2027-001": "DE", "R-2027-002": "AT"} {
+		r, err := db.Reise(ctx, nr)
+		muss(t, err)
+		if r.Land != land || r.Berechnung.Taggeld != 3530 || len(r.Berechnung.Tage) != 1 || !r.Ausreise.IsZero() {
+			t.Errorf("%s: %+v", nr, r)
+		}
+	}
 }
