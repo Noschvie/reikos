@@ -78,6 +78,16 @@ Sie zeigt nur Reisen der anderen, und nur solche, bei denen noch etwas zu tun is
 
 Die Abrechnung muss spätestens 6 Wochen nach dem Ende der Reise eingereicht sein. Der letzte Tag zählt noch dazu. Danach bleibt das Einreichen möglich, die Übersicht weist nur darauf hin. Reisende sehen die Frist unter **Meine Reisen**, sobald die Reise vorbei ist. Alle Reisen samt den erledigten stehen unter **Prüfen**.
 
+### Antrag ändern, zurückziehen, stornieren
+
+1. **`reisender`:** Neue Reise senden, öffnen, **Antrag ändern**, ein anderes Ziel eintragen und speichern. Alter und neuer Wert stehen im Verlauf. Hatte der Abrechner die Reise schon offen, muss er sie neu laden, bevor er genehmigen kann.
+2. **`abrechner`:** Mit Begründung **Ablehnen**.
+3. **`reisender`:** **Antrag überarbeiten**, etwas ändern, **Erneut senden**. Die Nummer bleibt gleich.
+4. **`abrechner`:** Oben steht, was **seit der Ablehnung geändert** wurde.
+5. **`reisender`:** **Antrag zurückziehen**. Danach lässt er sich wieder überarbeiten und senden.
+6. **`abrechner`:** Den erneut gesendeten Antrag **Genehmigen**.
+7. **`reisender`:** **Die Reise findet nicht statt**, Grund eintragen, **Reise stornieren**. Danach ist nichts mehr möglich.
+
 ### Auslandsreise testen
 
 Als `reisender` eine **Neue Reise** anlegen:
@@ -222,7 +232,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Belege in Fremdwährung müssen von Hand in Euro umgerechnet werden.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
-- Ein Antrag lässt sich vor der Genehmigung nicht ändern oder zurückziehen, eine genehmigte Reise nicht stornieren. Für ein anderes Ziel braucht es einen neuen Antrag. Buchen, Auszahlen, Export und Vorschüsse fehlen.
+- Nach der Genehmigung braucht es für ein anderes Ziel einen neuen Antrag. Eine Reise mit Belegen lässt sich nicht stornieren, für Stornokosten einer entfallenen Reise gibt es noch keinen Ablauf. Buchen, Auszahlen, Export und Vorschüsse fehlen.
 - Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
 - Keine Verwaltung, keine Vertretung, keine Benachrichtigung per E-Mail.

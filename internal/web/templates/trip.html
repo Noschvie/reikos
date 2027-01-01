@@ -16,12 +16,31 @@
 <p class="klein">Lief die Reise anders als geplant? Dann zuerst Zeiten, Essen oder Kilometer anpassen, das Taggeld wird neu gerechnet.</p>
 <div class="feld"><label for="bemerkung">Bemerkung für die Prüfung (optional)</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
 <div class="zeile"><a class="knopf" href="/reisen/{{.Reise.Nummer}}/bearbeiten">Reisedaten anpassen</a><button class="knopf haupt">Abrechnung einreichen</button></div>
-</form></section>{{end}}
+</form>
+<details><summary>Die Reise findet nicht statt</summary>
+{{if .Reise.Belege}}<p class="klein">Mit Belegen lässt sich die Reise nicht stornieren. Lösche sie zuerst, wenn keine Kosten angefallen sind.</p>
+{{else}}<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/stornieren">
+<input type="hidden" name="version" value="{{.Version}}">
+<div class="feld"><label for="grund">Grund</label><textarea id="grund" name="bemerkung" class="eingabe" rows="2" maxlength="1000" required></textarea></div>
+<div class="zeile"><button class="knopf">Reise stornieren</button><span class="klein">Das lässt sich nicht zurücknehmen.</span></div>
+</form>{{end}}</details></section>{{end}}
+{{if .Aendern}}<section class="karte"><h2>Dein Antrag</h2>
+{{if .Wartet}}<p class="klein">Bis zur Genehmigung kannst du alle Angaben ändern.</p>
+<div class="zeile"><a class="knopf" href="/reisen/{{.Reise.Nummer}}/bearbeiten">Antrag ändern</a></div>
+<details><summary>Antrag zurückziehen</summary>
+<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/zurueckziehen">
+<input type="hidden" name="version" value="{{.Version}}">
+<div class="feld"><label for="grund">Bemerkung (optional)</label><textarea id="grund" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
+<div class="zeile"><button class="knopf">Zurückziehen</button><span class="klein">Du kannst den Antrag später erneut senden.</span></div>
+</form></details>
+{{else}}<p class="klein">Du kannst den Antrag überarbeiten und erneut zur Genehmigung senden. Die Nummer bleibt gleich.</p>
+<div class="zeile"><a class="knopf haupt" href="/reisen/{{.Reise.Nummer}}/bearbeiten">Antrag überarbeiten</a></div>{{end}}
+</section>{{end}}
 {{if .Entscheiden}}<section class="karte"><h2>{{if .Wartet}}Antrag genehmigen{{else}}Abrechnung prüfen{{end}}</h2>
 <form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/entscheidung">
 <input type="hidden" name="version" value="{{.Version}}">
 <div class="feld"><label for="bemerkung">Bemerkung (nötig beim {{if .Wartet}}Ablehnen{{else}}Zurückgeben{{end}})</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
-{{with .Geaendert}}<div><b>Seit der Genehmigung geändert</b>{{template "aenderungen" .}}</div>{{end}}
+{{with .Geaendert}}<div><b>Seit der {{if $.Wartet}}Ablehnung{{else}}Genehmigung{{end}} geändert</b>{{template "aenderungen" .}}</div>{{end}}
 {{if not .Wartet}}{{with .Steuer}}{{with .Hinweise}}<p class="klein"><a href="#steuer">Steuerliche Hinweise ansehen ({{len .}})</a></p>{{end}}{{end}}{{end}}
 <div class="zeile">{{if .Wartet}}<button class="knopf haupt" name="schritt" value="genehmigen">Genehmigen</button><button class="knopf" name="schritt" value="ablehnen">Ablehnen</button>{{else}}<button class="knopf haupt" name="schritt" value="abschliessen">Prüfung abschließen</button><button class="knopf" name="schritt" value="zurueckgeben">Zurückgeben</button>{{end}}</div>
 </form></section>{{end}}

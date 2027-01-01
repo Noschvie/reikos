@@ -40,8 +40,15 @@ func bis(t *testing.T, db *postgres.DB, d *trip.Dienst, rene, anna trip.Benutzer
 	case trip.Abgelehnt:
 		muss(t, d.Entscheide(ctx, anna, nr, trip.Ablehnen, 1, "weil"))
 		return nr, 0
+	case trip.Zurueckgezogen:
+		muss(t, d.ZieheZurueck(ctx, rene, nr, 1, ""))
+		return nr, 0
 	}
 	muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""))
+	if stand == trip.Storniert {
+		muss(t, d.Storniere(ctx, rene, nr, 2, "abgesagt"))
+		return nr, 0
+	}
 	beleg, err = d.BelegHinzufuegen(ctx, rene, nr, taxi(1840), png)
 	muss(t, err)
 	if stand == trip.Genehmigt {
@@ -82,10 +89,10 @@ func TestJederSchrittInJedemStand(t *testing.T) {
 		{"zurückgeben", trip.Eingereicht, trip.Genehmigt, entscheide(trip.Zurueckgeben)},
 		{"abschließen", trip.Eingereicht, trip.Geprueft, entscheide(trip.Abschliessen)},
 		{"einreichen", trip.Genehmigt, trip.Eingereicht, func(nr string, _ int64, v int) error { return d.ReicheEin(ctx, rene, nr, v, "") }},
-		{"Reise ändern", trip.Genehmigt, trip.Genehmigt, func(nr string, _ int64, v int) error {
-			a := antrag()
-			a.Bis = a.Bis.Add(time.Hour)
-			return d.Aendere(ctx, rene, nr, a, v)
+		{"zurückziehen", trip.Beantragt, trip.Zurueckgezogen, func(nr string, _ int64, v int) error { return d.ZieheZurueck(ctx, rene, nr, v, "") }},
+		{"stornieren", trip.Genehmigt, trip.Storniert, func(nr string, id int64, v int) error {
+			d.BelegLoeschen(ctx, rene, nr, id) // scheitert, wo auch das Stornieren scheitern muss
+			return d.Storniere(ctx, rene, nr, v, "abgesagt")
 		}},
 		{"Beleg hinzufügen", trip.Genehmigt, trip.Genehmigt, func(nr string, _ int64, _ int) error {
 			_, err := d.BelegHinzufuegen(ctx, rene, nr, taxi(100), png)
@@ -98,7 +105,7 @@ func TestJederSchrittInJedemStand(t *testing.T) {
 		}},
 		{"Beleg löschen", trip.Genehmigt, trip.Genehmigt, func(nr string, id int64, _ int) error { return d.BelegLoeschen(ctx, rene, nr, id) }},
 	} {
-		for _, stand := range []trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Abgelehnt, trip.Eingereicht, trip.Geprueft, trip.Bezahlt} {
+		for _, stand := range []trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Abgelehnt, trip.Zurueckgezogen, trip.Storniert, trip.Eingereicht, trip.Geprueft, trip.Bezahlt} {
 			t.Run(f.name+" in "+string(stand), func(t *testing.T) {
 				nr, id := bis(t, db, d, rene, anna, stand)
 				vorher, err := d.Reise(ctx, rene, nr)

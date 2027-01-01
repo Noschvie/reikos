@@ -5,6 +5,7 @@
 package postgres
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"embed"
@@ -303,6 +304,15 @@ func (s *DB) unveraendert(ctx context.Context, nr string, erwartet trip.Stand, v
 // erwartet, und vermerkt den Schritt.
 func (s *DB) Wechsle(ctx context.Context, nr string, w trip.Wechsel) error {
 	return s.unveraendert(ctx, nr, w.Von, w.Version, func(tx *sql.Tx, id int64) error {
+		if w.OhneBelege {
+			var belege bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM belege WHERE reise = $1)", id).Scan(&belege); err != nil {
+				return err
+			}
+			if belege {
+				return trip.ErrStand
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE reisen SET stand = $1 WHERE id = $2", w.Nach, id); err != nil {
 			return err
 		}
@@ -329,14 +339,14 @@ func (s *DB) SteuerSpeichern(ctx context.Context, nr string, erlaubt trip.Stand,
 // hält danach die Änderungen im Verlauf fest.
 func (s *DB) geaendert(ctx context.Context, nr string, v *trip.Vermerk, f func(tx *sql.Tx, id int64) error) error {
 	return s.unveraendert(ctx, nr, v.Stand, v.Version, func(tx *sql.Tx, id int64) error {
-		if err := f(tx, id); err != nil || len(v.Aenderungen) == 0 {
+		if err := f(tx, id); err != nil || len(v.Aenderungen) == 0 && v.Nach == "" {
 			return err
 		}
-		l, err := json.Marshal(v.Aenderungen)
+		l, err := json.Marshal(append([]trip.Aenderung{}, v.Aenderungen...)) // nie null
 		if err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung, aenderungen) VALUES ($1,$2,$3,'',$4)", id, v.Person, v.Stand, string(l))
+		_, err = tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung, aenderungen) VALUES ($1,$2,$3,'',$4)", id, v.Person, cmp.Or(v.Nach, v.Stand), string(l))
 		return err
 	})
 }
@@ -353,9 +363,11 @@ func (s *DB) ReiseAendern(ctx context.Context, r trip.Reise, v trip.Vermerk) err
 	}
 	return s.geaendert(ctx, r.Nummer, &v, func(tx *sql.Tx, id int64) error {
 		_, err := tx.ExecContext(ctx, `UPDATE reisen SET von = $1, bis = $2, ausreise = $3, einreise = $4, weitere = $5, fahrt = $6, kilometer = $7,
-			naechtigung = $8, berechnung = $9, pflichtig_ab = nullif($10, '')::date, pflichtig_nacht = $11 WHERE id = $12`,
+			naechtigung = $8, berechnung = $9, pflichtig_ab = nullif($10, '')::date, pflichtig_nacht = $11,
+			ziel = $12, land = $13, projekt = $14, zweck = $15, adresse = $16, stand = $17 WHERE id = $18`,
 			r.Von, r.Bis, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere), r.Antrag.Fahrt, r.Kilometer,
-			r.Antrag.Naechtigung, string(ber), r.PflichtigAb, r.PflichtigNacht, id)
+			r.Antrag.Naechtigung, string(ber), r.PflichtigAb, r.PflichtigNacht,
+			r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse, cmp.Or(v.Nach, v.Stand), id)
 		return err
 	})
 }

@@ -90,7 +90,7 @@ func TestReiseAendernRechte(t *testing.T) {
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	d := dienst(t, db)
 	rene, anna, otto := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner), benutzer(t, db, "otto", trip.Reisender)
-	for _, stand := range []trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Abgelehnt, trip.Eingereicht, trip.Geprueft, trip.Bezahlt} {
+	for _, stand := range []trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Abgelehnt, trip.Zurueckgezogen, trip.Storniert, trip.Eingereicht, trip.Geprueft, trip.Bezahlt} {
 		nr, _ := bis(t, db, d, rene, anna, stand)
 		r := lade(t, d, rene, nr)
 		a := r.Angaben()
@@ -101,8 +101,12 @@ func TestReiseAendernRechte(t *testing.T) {
 			}
 		}
 		err := d.Aendere(ctx, rene, nr, a, len(r.Verlauf))
-		if stand == trip.Genehmigt {
+		if nach, ok := map[trip.Stand]trip.Stand{trip.Beantragt: trip.Beantragt, trip.Genehmigt: trip.Genehmigt,
+			trip.Abgelehnt: trip.Beantragt, trip.Zurueckgezogen: trip.Beantragt}[stand]; ok {
 			muss(t, err)
+			if n := lade(t, d, rene, nr); n.Stand != nach || !n.Bis.Equal(a.Bis) || len(n.Verlauf) != len(r.Verlauf)+1 {
+				t.Errorf("in %s: %+v", stand, n)
+			}
 			continue
 		}
 		if !errors.Is(err, trip.ErrStand) {
@@ -180,5 +184,95 @@ func TestSteuertagNachAenderung(t *testing.T) {
 	l := r.Verlauf[6].Aenderungen
 	if r.PflichtigAb != "" || l[len(l)-1].Feld != "Steuerpflichtig ab" {
 		t.Errorf("%q %+v", r.PflichtigAb, l)
+	}
+}
+
+// Vor der Genehmigung lässt sich alles ändern, auch das Ziel. Wer den Antrag
+// vorher geöffnet hat, genehmigt nicht die neue Fassung.
+func TestAntragAendern(t *testing.T) {
+	ctx := t.Context()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	d := dienst(t, db)
+	rene, anna := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner)
+	nr, err := d.Beantrage(ctx, rene, antrag())
+	muss(t, err)
+	vorher := lade(t, d, rene, nr)
+	muss(t, d.Aendere(ctx, rene, nr, vorher.Angaben(), 1)) // unverändert
+	a := auslandsantrag()
+	muss(t, d.Aendere(ctx, rene, nr, a, 1))
+	r := lade(t, d, anna, nr)
+	if r.Nummer != nr || r.Ziel != a.Ziel || r.Land != a.Land || r.Zweck != a.Zweck || r.Adresse != a.Adresse || !r.Ausreise.Equal(a.Ausreise) || len(r.Verlauf) != 2 {
+		t.Errorf("nicht übernommen: %+v", r)
+	}
+	if x := r.Verlauf[1].Aenderungen[0]; x.Feld != "Ziel" || x.Alt == x.Neu {
+		t.Errorf("Verlauf: %+v", r.Verlauf[1])
+	}
+	if g := r.Geaendert(); g != nil {
+		t.Errorf("vor der ersten Entscheidung: %+v", g)
+	}
+	if err := d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""); !errors.Is(err, trip.ErrStand) {
+		t.Errorf("alte Fassung genehmigt: %v", err)
+	}
+	a.Zweck = " "
+	if err := d.Aendere(ctx, rene, nr, a, 2); err == nil {
+		t.Error("ohne Zweck gespeichert")
+	}
+
+	// Nach der Ablehnung zählt nur, was seither geändert wurde.
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Ablehnen, 2, "Zweck?"))
+	a.Zweck = "Abnahme beim Kunden"
+	muss(t, d.Aendere(ctx, rene, nr, a, 3))
+	r = lade(t, d, anna, nr)
+	soll := []trip.Aenderung{{Feld: "Reisezweck", Alt: auslandsantrag().Zweck, Neu: a.Zweck}}
+	if g := r.Geaendert(); r.Stand != trip.Beantragt || !reflect.DeepEqual(g, soll) {
+		t.Errorf("%s %+v", r.Stand, g)
+	}
+	// Zurückziehen und unverändert neu senden.
+	muss(t, d.ZieheZurueck(ctx, rene, nr, 4, " doch nicht "))
+	muss(t, d.Aendere(ctx, rene, nr, lade(t, d, rene, nr).Angaben(), 5))
+	r = lade(t, d, anna, nr)
+	if r.Stand != trip.Beantragt || len(r.Verlauf) != 6 || r.Verlauf[4].Bemerkung != "doch nicht" || len(r.Verlauf[5].Aenderungen) != 0 {
+		t.Errorf("neu gesendet: %+v", r.Verlauf)
+	}
+	// Ab der Genehmigung beginnt der Vergleich neu.
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 6, ""))
+	if g := lade(t, d, anna, nr).Geaendert(); len(g) != 0 {
+		t.Errorf("nach der Genehmigung: %+v", g)
+	}
+}
+
+func TestStornieren(t *testing.T) {
+	ctx := t.Context()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	d := dienst(t, db)
+	rene, anna, otto := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner), benutzer(t, db, "otto", trip.Reisender)
+	nr, beleg := bis(t, db, d, rene, anna, trip.Genehmigt)
+	eingabe := func(was string, err error) {
+		t.Helper()
+		if _, ok := errors.AsType[rules.Eingabefehler](err); !ok {
+			t.Errorf("%s: %v", was, err)
+		}
+	}
+	eingabe("mit Beleg", d.Storniere(ctx, rene, nr, 2, "abgesagt"))
+	// Kommt der Beleg erst nach der Prüfung im Dienst dazu, hält der Speicher auf.
+	if err := db.Wechsle(ctx, nr, trip.Wechsel{Von: trip.Genehmigt, Nach: trip.Storniert, Version: 2, Person: rene.ID, OhneBelege: true}); !errors.Is(err, trip.ErrStand) {
+		t.Errorf("Speicher mit Beleg: %v", err)
+	}
+	muss(t, d.BelegLoeschen(ctx, rene, nr, beleg))
+	eingabe("ohne Grund", d.Storniere(ctx, rene, nr, 2, " "))
+	for wer, soll := range map[trip.Benutzer]error{anna: trip.ErrVerboten, otto: trip.ErrNichtGefunden} {
+		if err := d.Storniere(ctx, wer, nr, 2, "abgesagt"); !errors.Is(err, soll) {
+			t.Errorf("%s storniert: %v", wer.Name, err)
+		}
+		if err := d.ZieheZurueck(ctx, wer, nr, 2, ""); !errors.Is(err, soll) {
+			t.Errorf("%s zieht zurück: %v", wer.Name, err)
+		}
+	}
+	if err := d.Storniere(ctx, rene, nr, 1, "abgesagt"); !errors.Is(err, trip.ErrStand) {
+		t.Errorf("veraltete Version: %v", err)
+	}
+	muss(t, d.Storniere(ctx, rene, nr, 2, " abgesagt "))
+	if r := lade(t, d, anna, nr); r.Stand != trip.Storniert || r.Verlauf[2].Bemerkung != "abgesagt" {
+		t.Errorf("%+v", r)
 	}
 }

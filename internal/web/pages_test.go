@@ -189,7 +189,8 @@ func TestSchaltflaechen(t *testing.T) {
 	if status, text := schicke(t, rene, h.URL+"/reisen", formular()); status != http.StatusOK || !strings.Contains(text, "R-2027-003") {
 		t.Fatalf("Antrag: %d", status)
 	}
-	alle := []string{"Abrechnung einreichen", "Beleg hinzufügen", `value="genehmigen"`, `value="ablehnen"`, `value="abschliessen"`, `value="zurueckgeben"`}
+	alle := []string{"Abrechnung einreichen", "Beleg hinzufügen", `value="genehmigen"`, `value="ablehnen"`, `value="abschliessen"`, `value="zurueckgeben"`,
+		"Antrag ändern", "/zurueckziehen", "/stornieren"}
 	zeigt := func(stand string, c *http.Client, wer string, soll ...string) {
 		t.Helper()
 		_, text := lade(t, c, h.URL+nr)
@@ -210,10 +211,10 @@ func TestSchaltflaechen(t *testing.T) {
 			t.Fatalf("%s: %d", schritt, status)
 		}
 	}
-	zeigt("Wartet auf Genehmigung", rene, "Reisender")
+	zeigt("Wartet auf Genehmigung", rene, "Reisender", alle[6], alle[7])
 	zeigt("Wartet auf Genehmigung", anna, "Abrechner", alle[2], alle[3])
 	entscheide("genehmigen", "1", "")
-	zeigt("Genehmigt", rene, "Reisender", alle[0], alle[1])
+	zeigt("Genehmigt", rene, "Reisender", alle[0], alle[1], alle[8])
 	zeigt("Genehmigt", anna, "Abrechner")
 	if status, _ := schicke(t, rene, h.URL+nr+"/einreichen", url.Values{"version": {"2"}}); status != http.StatusOK {
 		t.Fatalf("einreichen: %d", status)
