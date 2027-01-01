@@ -40,7 +40,7 @@ func eingereicht(t *testing.T, d *trip.Dienst, wer, pruefer trip.Benutzer, a tri
 		_, err := d.BelegHinzufuegen(ctx, wer, nr, b, png)
 		muss(t, err)
 	}
-	muss(t, d.ReicheEin(ctx, wer, nr, 2))
+	muss(t, d.ReicheEin(ctx, wer, nr, 2, ""))
 	return nr, 3
 }
 

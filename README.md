@@ -59,11 +59,12 @@ docker compose up -d
 
 1. **`reisender`:** **Neue Reise**, Zweck eintragen, im Tagesplan ein Essen anhaken, **Zur Genehmigung senden**.
 2. **`abrechner`:** Nach der Anmeldung erscheint die **Übersicht**. Unter **Anträge genehmigen** die Reise öffnen, **Genehmigen**.
-3. **`reisender`:** Reise öffnen, einen Beleg hinzufügen, **Abrechnung einreichen**. Belege lassen sich danach nicht mehr ändern oder löschen.
-4. **`abrechner`:** Reise öffnen, eine Bemerkung schreiben, **Zurückgeben**.
-5. **`reisender`:** Die Bemerkung steht oben. Beleg ändern, noch einmal einreichen.
-6. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
-7. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
+3. **`reisender`:** Reise öffnen, **Reisedaten anpassen**, die Rückkehr zwei Stunden später eintragen und speichern. Das Taggeld ist neu gerechnet, unter **Verlauf** stehen alter und neuer Wert.
+4. **`reisender`:** Einen Beleg hinzufügen, eine Bemerkung schreiben, **Abrechnung einreichen**. Zeiten und Belege lassen sich danach nicht mehr ändern.
+5. **`abrechner`:** Reise öffnen. Oben stehen die Bemerkung und was **seit der Genehmigung geändert** wurde. Selbst eine Bemerkung schreiben, **Zurückgeben**.
+6. **`reisender`:** Die Bemerkung steht oben. Beleg ändern, noch einmal einreichen. Die Änderung am Beleg steht im Verlauf.
+7. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
+8. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
 
 ### Übersicht für Abrechner
 
@@ -131,6 +132,8 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 
 Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem Antrag gespeichert: Neue Sätze ändern bestehende Reisen nicht.
 
+Nach der Genehmigung trägt die reisende Person ein, wie die Reise tatsächlich verlaufen ist. Nur dabei wird neu gerechnet, mit den Einstellungen von diesem Tag. Ziel, Zweck und Projekt bleiben wie genehmigt. Der Verlauf hält zu jeder Änderung Person, Zeit, alten und neuen Wert fest, bei Belegen ab dem ersten Einreichen. Ab dem Einreichen stehen die Beträge fest.
+
 ## Was gerechnet wird
 
 - **Taggeld Inland:** 30 €. Dauert die Reise über 3 Stunden, zählt jede angefangene Stunde ein Zwölftel, höchstens zwölf je Kalendertag oder je 24 Stunden. Je gestelltem Mittag- oder Abendessen minus 15 €, nie unter null.
@@ -138,11 +141,11 @@ Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem A
 - **Nächtigungsgeld:** 17 € im Inland, sonst der Satz des Landes, in dem der größte Teil der Nacht liegt. Entfällt bei Hotelrechnung oder gestelltem Quartier.
 - **Kilometergeld:** 0,50 € für Pkw.
 
-`TAGGELD_METHODE` in der `.env` legt fest, ob nach Kalendertagen (`kalendertag`, vorbelegt) oder nach 24 Stunden (`24stunden`) gerechnet wird. Die Einstellung gilt nur für neue Reisen. Das Beispiel Wien–Frankfurt mit dem Auto aus den Lohnsteuerrichtlinien (Montag 7:00 bis Dienstag 18:10, Grenze 11:15 und 15:00) ergibt 70,60 € nach Kalendertagen und 67,07 € nach 24 Stunden.
+`TAGGELD_METHODE` in der `.env` legt fest, ob nach Kalendertagen (`kalendertag`, vorbelegt) oder nach 24 Stunden (`24stunden`) gerechnet wird. Die Einstellung gilt für neue Reisen und wenn jemand die Reisedaten anpasst. Das Beispiel Wien–Frankfurt mit dem Auto aus den Lohnsteuerrichtlinien (Montag 7:00 bis Dienstag 18:10, Grenze 11:15 und 15:00) ergibt 70,60 € nach Kalendertagen und 67,07 € nach 24 Stunden.
 
 ### Steuerpflichtiger Anteil
 
-Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der Rest steuerpflichtig. Verglichen wird je Tag (oder je 24 Stunden) und je Land. Was er zahlt, steht in der `.env` und gilt nur für neue Reisen:
+Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der Rest steuerpflichtig. Verglichen wird je Tag (oder je 24 Stunden) und je Land. Was er zahlt, steht in der `.env` und gilt für neue Reisen und wenn jemand die Reisedaten anpasst:
 
 | Einstellung | Bedeutung | Vorgabe |
 |---|---|---|
@@ -219,7 +222,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Belege in Fremdwährung müssen von Hand in Euro umgerechnet werden.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
-- Nach dem Absenden ist eine Reise nicht mehr änderbar. Buchen, Auszahlen, Export und Vorschüsse fehlen.
+- Ein Antrag lässt sich vor der Genehmigung nicht ändern oder zurückziehen, eine genehmigte Reise nicht stornieren. Für ein anderes Ziel braucht es einen neuen Antrag. Buchen, Auszahlen, Export und Vorschüsse fehlen.
 - Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
 - Keine Verwaltung, keine Vertretung, keine Benachrichtigung per E-Mail.

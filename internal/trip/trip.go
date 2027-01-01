@@ -64,6 +64,8 @@ type Eintrag struct {
 	Person    string
 	Nach      Stand
 	Bemerkung string
+	// Aenderungen sind geänderte Angaben zu Reise und Belegen.
+	Aenderungen []Aenderung
 }
 
 // Ziel ist ein Vorschlag für den Zielort. Andere Orte sind ebenso möglich.
@@ -291,10 +293,15 @@ type Speicher interface {
 	// noch stimmen, und vermerkt das im Verlauf.
 	SteuerSpeichern(ctx context.Context, nummer string, erlaubt Stand, s Steuerangaben) error
 
-	BelegAnlegen(ctx context.Context, nummer string, erlaubt Stand, b Beleg, datei []byte) (int64, error)
+	// ReiseAendern speichert Zeiten, Strecke, Fahrt, Nächtigung, Berechnung
+	// und steuerpflichtige Tage der Reise r.Nummer.
+	ReiseAendern(ctx context.Context, r Reise, v Vermerk) error
+
+	// BelegAnlegen trägt die neue Nummer bei den Änderungen in v ein.
+	BelegAnlegen(ctx context.Context, nummer string, v Vermerk, b Beleg, datei []byte) (int64, error)
 	// BelegAendern lässt Abzug unverändert. Ändern sich Art oder Ausland,
 	// gilt wieder die Vorgabe.
-	BelegAendern(ctx context.Context, nummer string, erlaubt Stand, b Beleg) error
-	BelegLoeschen(ctx context.Context, nummer string, erlaubt Stand, id int64) error
+	BelegAendern(ctx context.Context, nummer string, v Vermerk, b Beleg) error
+	BelegLoeschen(ctx context.Context, nummer string, v Vermerk, id int64) error
 	BelegDatei(ctx context.Context, nummer string, id int64) (typ string, datei []byte, err error)
 }

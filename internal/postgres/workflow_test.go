@@ -47,7 +47,7 @@ func bis(t *testing.T, db *postgres.DB, d *trip.Dienst, rene, anna trip.Benutzer
 	if stand == trip.Genehmigt {
 		return nr, beleg
 	}
-	muss(t, d.ReicheEin(ctx, rene, nr, 2))
+	muss(t, d.ReicheEin(ctx, rene, nr, 2, ""))
 	if stand == trip.Eingereicht {
 		return nr, beleg
 	}
@@ -81,7 +81,12 @@ func TestJederSchrittInJedemStand(t *testing.T) {
 		{"ablehnen", trip.Beantragt, trip.Abgelehnt, entscheide(trip.Ablehnen)},
 		{"zurückgeben", trip.Eingereicht, trip.Genehmigt, entscheide(trip.Zurueckgeben)},
 		{"abschließen", trip.Eingereicht, trip.Geprueft, entscheide(trip.Abschliessen)},
-		{"einreichen", trip.Genehmigt, trip.Eingereicht, func(nr string, _ int64, v int) error { return d.ReicheEin(ctx, rene, nr, v) }},
+		{"einreichen", trip.Genehmigt, trip.Eingereicht, func(nr string, _ int64, v int) error { return d.ReicheEin(ctx, rene, nr, v, "") }},
+		{"Reise ändern", trip.Genehmigt, trip.Genehmigt, func(nr string, _ int64, v int) error {
+			a := antrag()
+			a.Bis = a.Bis.Add(time.Hour)
+			return d.Aendere(ctx, rene, nr, a, v)
+		}},
 		{"Beleg hinzufügen", trip.Genehmigt, trip.Genehmigt, func(nr string, _ int64, _ int) error {
 			_, err := d.BelegHinzufuegen(ctx, rene, nr, taxi(100), png)
 			return err
@@ -137,7 +142,7 @@ func TestVersionMussStimmen(t *testing.T) {
 		for name, err := range map[string]error{
 			"genehmigen":  d.Entscheide(ctx, anna, offen, trip.Genehmigen, v, ""),
 			"ablehnen":    d.Entscheide(ctx, anna, offen, trip.Ablehnen, v, "weil"),
-			"einreichen":  d.ReicheEin(ctx, rene, genehmigt, v),
+			"einreichen":  d.ReicheEin(ctx, rene, genehmigt, v, ""),
 			"zurückgeben": d.Entscheide(ctx, anna, eingereicht, trip.Zurueckgeben, v, "weil"),
 			"abschließen": d.Entscheide(ctx, anna, eingereicht, trip.Abschliessen, v, ""),
 		} {
@@ -177,7 +182,7 @@ func TestDoppelklick(t *testing.T) {
 	if n := gleichzeitig(t, 5, func(int) error { return d.BelegLoeschen(ctx, rene, nr, id) }); n != 1 {
 		t.Errorf("Beleg %d-mal gelöscht", n)
 	}
-	if n := gleichzeitig(t, 5, func(int) error { return d.ReicheEin(ctx, rene, nr, 2) }); n != 1 {
+	if n := gleichzeitig(t, 5, func(int) error { return d.ReicheEin(ctx, rene, nr, 2, "") }); n != 1 {
 		t.Errorf("%d-mal eingereicht", n)
 	}
 	if n := gleichzeitig(t, 5, func(int) error { return d.Entscheide(ctx, anna, nr, trip.Abschliessen, 3, "") }); n != 1 {
@@ -211,7 +216,7 @@ func TestEinreichenGleichzeitigMitAenderung(t *testing.T) {
 				b.ID = zweiter
 				return d.BelegAendern(ctx, rene, nr, b)
 			}
-			err := d.ReicheEin(ctx, rene, nr, 2)
+			err := d.ReicheEin(ctx, rene, nr, 2, "")
 			if err == nil {
 				beim, err = d.Reise(ctx, rene, nr)
 			}

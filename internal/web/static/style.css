@@ -160,6 +160,7 @@ form:has(#ausland:checked) .inland-beleg{display:none}
 
 .rechts{display:flex;align-items:center;gap:12px;margin-left:auto}
 .verlauf{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.aenderungen{margin:4px 0 0;padding-left:18px;font-size:13.5px;overflow-wrap:anywhere}
 .verlauf li{display:flex;flex-wrap:wrap;gap:2px 16px;justify-content:space-between;overflow-wrap:anywhere}
 .plan>h2{padding-bottom:12px}
 .anmelden{width:100%;max-width:380px;margin:6vh auto 0}

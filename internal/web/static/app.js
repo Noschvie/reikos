@@ -27,7 +27,7 @@ if (antrag) {
     const { signal } = laufend;
     let seite;
     try {
-      const r = await fetch('/reisen/vorschau', { method: 'POST', body: new URLSearchParams(new FormData(antrag)), signal });
+      const r = await fetch(antrag.dataset.vorschau, { method: 'POST', body: new URLSearchParams(new FormData(antrag)), signal });
       if (!r.ok) throw new Error(r.status === 401 ? 'Du bist nicht mehr angemeldet. Melde dich in einem neuen Tab an, dann geht es hier weiter.' : 'Der Server antwortet nicht. Die Beträge sind nicht aktuell.');
       seite = new DOMParser().parseFromString(await r.text(), 'text/html');
     } catch (e) {
