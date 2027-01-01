@@ -101,6 +101,17 @@ func einreichfrist(ende, jetzt time.Time) merkmal {
 	return m
 }
 
+// eigeneFrist zeigt Reisenden die Einreichfrist, sobald die Reise vorbei und
+// noch nicht eingereicht ist.
+func eigeneFrist(r trip.Reise) *merkmal {
+	jetzt := ortszeit(time.Now())
+	if r.Stand != trip.Genehmigt || !r.Bis.Before(jetzt) {
+		return nil
+	}
+	m := einreichfrist(r.Einreichfrist(), jetzt)
+	return &m
+}
+
 func neueUebersicht(u trip.Uebersicht, jetzt time.Time) uebersichtSeite {
 	s := uebersichtSeite{Datum: zeitraum(jetzt, jetzt)}
 	bald := 0

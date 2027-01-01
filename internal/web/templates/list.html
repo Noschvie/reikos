@@ -7,7 +7,7 @@
 <thead><tr><th scope="col">Reise</th><th scope="col" class="nur-tisch">Nummer</th><th scope="col" class="nur-tisch">Zeitraum</th><th scope="col">Stand</th><th scope="col" class="zahl nur-tisch">Betrag</th></tr></thead>
 <tbody>{{range .}}
 <tr><th scope="row"><a href="/reisen/{{.Nummer}}">{{.Ziel}}, {{.Zweck}}</a><span class="nur-handy klein">{{zeitraum .Von .Bis}}</span><span class="nur-handy klein">{{.Erstattung}}</span></th>
-<td class="mono nur-tisch">{{.Nummer}}</td><td class="nur-tisch">{{zeitraum .Von .Bis}}</td><td><span class="marker {{.Stand}}">{{stand .Stand}}</span></td><td class="zahl nur-tisch">{{.Erstattung}}</td></tr>{{end}}
+<td class="mono nur-tisch">{{.Nummer}}</td><td class="nur-tisch">{{zeitraum .Von .Bis}}</td><td><span class="marker {{.Stand}}">{{stand .Stand}}</span>{{with eigenefrist .}} <span class="marker{{if .Abgelaufen}} abgelehnt{{else if .Dringend}} beantragt{{end}}">{{.Text}}</span>{{end}}</td><td class="zahl nur-tisch">{{.Erstattung}}</td></tr>{{end}}
 </tbody></table></div>
 {{else}}<section class="karte"><p>Noch keine Reise angelegt.</p></section>{{end}}
 {{end}}

@@ -23,9 +23,18 @@ func TestUebersicht(t *testing.T) {
 	_, ausstaendig, _ := strings.Cut(text, `id="ausstaendig"`)
 	enthaelt(t, ausstaendig, salzburg, "Frist 26.1.2027")
 
+	// Nur die beendete, noch nicht eingereichte Reise zeigt die Frist.
+	frist := func(soll int) {
+		t.Helper()
+		if _, text := lade(t, rene, h.URL+"/reisen"); strings.Count(text, "Frist ") != soll || strings.Count(text, "Frist 26.1.2027") != soll {
+			t.Errorf("Meine Reisen zeigt die Frist nicht genau %d Mal", soll)
+		}
+	}
+	frist(1)
 	if status, _ := schicke(t, rene, h.URL+salzburg+"/einreichen", url.Values{"version": {"2"}}); status != http.StatusOK {
 		t.Fatalf("einreichen: %d", status)
 	}
+	frist(0)
 	_, text = lade(t, anna, h.URL+"/uebersicht")
 	enthaelt(t, text, "Alle beendeten Reisen sind eingereicht.")
 	if strings.Contains(text, "Keine Abrechnung wartet") {
