@@ -17,44 +17,44 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Noschvie/reikos/internal/anmeldung"
-	"github.com/Noschvie/reikos/internal/beispiel"
+	"github.com/Noschvie/reikos/internal/auth"
 	"github.com/Noschvie/reikos/internal/pgtest"
-	"github.com/Noschvie/reikos/internal/regeln"
-	"github.com/Noschvie/reikos/internal/reise"
+	"github.com/Noschvie/reikos/internal/rules"
+	"github.com/Noschvie/reikos/internal/sample"
+	"github.com/Noschvie/reikos/internal/trip"
 )
 
 // pruefer kennt zwei Personen mit demselben Passwort.
 type pruefer struct{}
 
-func (pruefer) Pruefe(_ context.Context, name, passwort string) (anmeldung.Person, error) {
-	rolle := map[string]reise.Rolle{"reisender": reise.Reisender, "zweiter": reise.Reisender, "abrechner": reise.Abrechner}[name]
+func (pruefer) Pruefe(_ context.Context, name, passwort string) (auth.Person, error) {
+	rolle := map[string]trip.Rolle{"reisender": trip.Reisender, "zweiter": trip.Reisender, "abrechner": trip.Abrechner}[name]
 	switch {
 	case name == "kaputt":
-		return anmeldung.Person{}, errors.New("Verzeichnis antwortet nicht")
+		return auth.Person{}, errors.New("Verzeichnis antwortet nicht")
 	case rolle == "" || passwort != "geheim123":
-		return anmeldung.Person{}, anmeldung.ErrFalsch
+		return auth.Person{}, auth.ErrFalsch
 	}
-	return anmeldung.Person{Anbieter: "test", Kennung: name, Name: "Test " + name, Rolle: rolle}, nil
+	return auth.Person{Anbieter: "test", Kennung: name, Name: "Test " + name, Rolle: rolle}, nil
 }
 
 func server(t *testing.T) *httptest.Server {
 	t.Helper()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))
-	werk, err := regeln.NeuOesterreich(regeln.Kalendertag)
+	werk, err := rules.NeuOesterreich(rules.Kalendertag)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := reise.NeuerDienst(werk, db)
-	s := &Server{Dienst: d, Anmeldung: anmeldung.NeuerDienst(pruefer{}, db), Gesund: db.Ping,
-		NachAnmeldung: func(ctx context.Context, b reise.Benutzer) error {
-			if b.Rolle != reise.Reisender {
+	d := trip.NeuerDienst(werk, db)
+	s := &Server{Dienst: d, Anmeldung: auth.NeuerDienst(pruefer{}, db), Gesund: db.Ping,
+		NachAnmeldung: func(ctx context.Context, b trip.Benutzer) error {
+			if b.Rolle != trip.Reisender {
 				return nil
 			}
-			return beispiel.Fuelle(ctx, d, db, b)
+			return sample.Fuelle(ctx, d, db, b)
 		},
-		Beispielbeleg: func(ctx context.Context, b reise.Benutzer, nr string) (int64, error) {
-			return beispiel.Taxi(ctx, d, b, nr)
+		Beispielbeleg: func(ctx context.Context, b trip.Benutzer, nr string) (int64, error) {
+			return sample.Taxi(ctx, d, b, nr)
 		}}
 	h := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { h.Close() })

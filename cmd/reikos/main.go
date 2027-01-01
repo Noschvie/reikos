@@ -19,11 +19,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Noschvie/reikos/internal/anmeldung"
-	"github.com/Noschvie/reikos/internal/beispiel"
+	"github.com/Noschvie/reikos/internal/auth"
 	"github.com/Noschvie/reikos/internal/postgres"
-	"github.com/Noschvie/reikos/internal/regeln"
-	"github.com/Noschvie/reikos/internal/reise"
+	"github.com/Noschvie/reikos/internal/rules"
+	"github.com/Noschvie/reikos/internal/sample"
+	"github.com/Noschvie/reikos/internal/trip"
 	"github.com/Noschvie/reikos/internal/web"
 )
 
@@ -61,7 +61,7 @@ func pruefe(url string) error {
 
 // ldapAusUmgebung liest die Zugangsdaten nur aus der Umgebung, weil
 // Parameter in der Prozessliste sichtbar wären.
-func ldapAusUmgebung() (anmeldung.LDAP, error) {
+func ldapAusUmgebung() (auth.LDAP, error) {
 	var fehlt []string
 	lies := func(name string) string {
 		w := os.Getenv(name)
@@ -70,7 +70,7 @@ func ldapAusUmgebung() (anmeldung.LDAP, error) {
 		}
 		return w
 	}
-	l := anmeldung.LDAP{
+	l := auth.LDAP{
 		URL: lies("LDAP_URL"), DN: lies("LDAP_DN"), Passwort: lies("LDAP_PASSWORT"), Basis: lies("LDAP_BASIS"),
 		GruppeReisende: lies("LDAP_GRUPPE_REISENDE"), GruppeAbrechner: lies("LDAP_GRUPPE_ABRECHNER"),
 		Filter:  cmp.Or(os.Getenv("LDAP_FILTER"), "(uid=%s)"),
@@ -88,10 +88,10 @@ func ldapAusUmgebung() (anmeldung.LDAP, error) {
 // zahlungAusUmgebung liest, was der Dienstgeber abweichend von den
 // steuerfreien Sätzen zahlt. Unlesbare Werte verhindern den Start, damit
 // niemand unbemerkt mit falschen Beträgen rechnet.
-func zahlungAusUmgebung() (z regeln.Zahlung, err error) {
-	betrag := func(name string) (c regeln.Cent) {
+func zahlungAusUmgebung() (z rules.Zahlung, err error) {
+	betrag := func(name string) (c rules.Cent) {
 		if w := os.Getenv(name); w != "" && err == nil {
-			if c, err = regeln.LiesBetrag(w); err != nil {
+			if c, err = rules.LiesBetrag(w); err != nil {
 				err = fmt.Errorf("%s: %q ist kein Betrag wie 35,00", name, w)
 			}
 		}
@@ -108,7 +108,7 @@ func zahlungAusUmgebung() (z regeln.Zahlung, err error) {
 			return vorgabe
 		}
 	}
-	z = regeln.Zahlung{
+	z = rules.Zahlung{
 		TagInland: betrag("ZAHLUNG_TAGGELD"), NachtInland: betrag("ZAHLUNG_NAECHTIGUNG"),
 		EssenUngekuerzt: !schalter("ZAHLUNG_ESSEN_KUERZEN", true), Vorsteuer: schalter("VORSTEUER_TAGGELD", false),
 	}
@@ -128,7 +128,7 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
-	werk, err := regeln.NeuOesterreich(regeln.Methode(cmp.Or(os.Getenv("TAGGELD_METHODE"), string(regeln.Kalendertag))))
+	werk, err := rules.NeuOesterreich(rules.Methode(cmp.Or(os.Getenv("TAGGELD_METHODE"), string(rules.Kalendertag))))
 	if err != nil {
 		return err
 	}
@@ -145,20 +145,20 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	}
 	defer db.Close()
 
-	dienst := reise.NeuerDienst(werk, db)
+	dienst := trip.NeuerDienst(werk, db)
 	s := &web.Server{
-		Dienst: dienst, Anmeldung: anmeldung.NeuerDienst(verzeichnis, db), Gesund: db.Ping,
+		Dienst: dienst, Anmeldung: auth.NeuerDienst(verzeichnis, db), Gesund: db.Ping,
 		SichereCookies: os.Getenv("HTTPS") == "ja",
 	}
 	if beispiele {
-		s.NachAnmeldung = func(ctx context.Context, b reise.Benutzer) error {
-			if b.Rolle != reise.Reisender {
+		s.NachAnmeldung = func(ctx context.Context, b trip.Benutzer) error {
+			if b.Rolle != trip.Reisender {
 				return nil
 			}
-			return beispiel.Fuelle(ctx, dienst, db, b)
+			return sample.Fuelle(ctx, dienst, db, b)
 		}
-		s.Beispielbeleg = func(ctx context.Context, b reise.Benutzer, nr string) (int64, error) {
-			return beispiel.Taxi(ctx, dienst, b, nr)
+		s.Beispielbeleg = func(ctx context.Context, b trip.Benutzer, nr string) (int64, error) {
+			return sample.Taxi(ctx, dienst, b, nr)
 		}
 	}
 

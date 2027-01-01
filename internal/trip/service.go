@@ -1,0 +1,355 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package trip
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Noschvie/reikos/internal/rules"
+)
+
+// Dienst führt alle Schritte einer Reise aus. Er prüft Rechte und Eingaben,
+// deshalb führt jeder Zugriff auf gespeicherte Reisen hier vorbei.
+type Dienst struct {
+	regeln   rules.Regelwerk
+	speicher Speicher
+}
+
+// NeuerDienst verbindet Regelwerk und Speicher.
+func NeuerDienst(r rules.Regelwerk, s Speicher) *Dienst { return &Dienst{r, s} }
+
+func fehler(text string) error { return rules.Eingabefehler{Text: text} }
+
+const maxEtappen = 10
+
+// Laender liefert die auswählbaren Länder, das Inland zuerst.
+func (d *Dienst) Laender() []rules.Land { return d.regeln.Laender() }
+
+// Landname liefert die Bezeichnung zu einem Schlüssel.
+func (d *Dienst) Landname(schluessel string) string {
+	for _, l := range d.Laender() {
+		if l.Schluessel == schluessel {
+			return l.Name
+		}
+	}
+	return schluessel
+}
+
+// Berechne rechnet einen Antrag durch, ohne ihn zu speichern.
+func (d *Dienst) Berechne(a Antrag) (rules.Ergebnis, error) {
+	if !slices.Contains([]rules.Fahrt{rules.Bahn, rules.Flug, rules.Privatauto, rules.Dienstwagen}, a.Fahrt) {
+		return rules.Ergebnis{}, fehler("Bitte ein Verkehrsmittel auswählen.")
+	}
+	if !slices.Contains([]rules.Naechtigung{rules.Hotel, rules.Pauschale, rules.Gestellt}, a.Naechtigung) {
+		return rules.Ergebnis{}, fehler("Bitte die Art der Nächtigung auswählen.")
+	}
+	r, err := route(a)
+	if err != nil {
+		return rules.Ergebnis{}, err
+	}
+	return d.regeln.Berechne(rules.Anfrage{
+		Von: a.Von, Bis: a.Bis, Route: r, Essen: a.Essen,
+		Naechtigung: a.Naechtigung, Fahrt: a.Fahrt, Kilometer: a.Kilometer,
+	})
+}
+
+// route macht aus den Angaben zur Auslandsreise die Länderwechsel.
+func route(a Antrag) ([]rules.Halt, error) {
+	if a.Land == "" {
+		return nil, fehler("Bitte das Land auswählen.")
+	}
+	if !a.Ausland() {
+		return nil, nil
+	}
+	hin, zurueck := "den Grenzübertritt bei der Ausreise", "den Grenzübertritt bei der Einreise"
+	if a.Fahrt == rules.Flug {
+		hin, zurueck = "den Abflug in Österreich", "die Landung in Österreich"
+	}
+	if a.Ausreise.IsZero() {
+		return nil, fehler("Bitte Datum und Uhrzeit für " + hin + " angeben.")
+	}
+	if a.Einreise.IsZero() {
+		return nil, fehler("Bitte Datum und Uhrzeit für " + zurueck + " angeben.")
+	}
+	if len(a.Weitere) > maxEtappen {
+		return nil, fehler(fmt.Sprintf("Höchstens %d weitere Orte sind möglich.", maxEtappen))
+	}
+	r := []rules.Halt{{Ab: a.Ausreise, Land: a.Land}}
+	for _, e := range a.Weitere {
+		if e.Ab.IsZero() || e.Land == "" {
+			return nil, fehler("Bitte bei jedem weiteren Ort Land, Datum und Uhrzeit angeben.")
+		}
+		r = append(r, rules.Halt{Ab: e.Ab, Land: e.Land})
+	}
+	return append(r, rules.Halt{Ab: a.Einreise, Land: rules.Inland}), nil
+}
+
+// Beantrage prüft und speichert eine neue Reise. Die Berechnung wird mit
+// gespeichert und danach nicht mehr verändert.
+func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, error) {
+	e, err := d.Berechne(a)
+	if err != nil {
+		return "", err
+	}
+	a.Zweck, a.Adresse, a.Ziel = strings.TrimSpace(a.Zweck), strings.TrimSpace(a.Adresse), strings.TrimSpace(a.Ziel)
+	a.Weitere = slices.Clone(a.Weitere)
+	for i := range a.Weitere {
+		w := &a.Weitere[i]
+		if w.Ort = strings.TrimSpace(w.Ort); a.Ausland() && (w.Ort == "" || zuLang(w.Ort)) {
+			return "", fehler("Bitte jeden weiteren Ort benennen, mit höchstens 200 Zeichen.")
+		}
+	}
+	switch {
+	case slices.ContainsFunc(append([]string{a.Ziel, a.Zweck, a.Adresse}, orte(a)...), unlesbar):
+		return "", errUnlesbar
+	case a.Ziel == "" || zuLang(a.Ziel):
+		return "", fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
+	case !slices.Contains(Projekte, a.Projekt):
+		return "", fehler("Bitte ein Projekt auswählen.")
+	case a.Zweck == "":
+		return "", fehler("Bitte den Reisezweck angeben.")
+	case zuLang(a.Zweck) || zuLang(a.Adresse):
+		return "", fehler("Reisezweck und Adresse dürfen höchstens 200 Zeichen haben.")
+	case a.Ausland() && a.Adresse == "":
+		return "", fehler("Bitte Name und Adresse am Zielort angeben.")
+	}
+	if !a.Ausland() {
+		a.Adresse, a.Ausreise, a.Einreise, a.Weitere = "", time.Time{}, time.Time{}, nil
+	}
+	if a.Fahrt != rules.Privatauto {
+		a.Kilometer = 0
+	}
+	a.Essen = nil // steht je Reisetag in der Berechnung
+	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
+}
+
+func orte(a Antrag) (l []string) {
+	for _, w := range a.Weitere {
+		l = append(l, w.Ort)
+	}
+	return l
+}
+
+func zuLang(s string) bool { return utf8.RuneCountInString(s) > 200 }
+
+var errUnlesbar = fehler("Der Text enthält Zeichen, die sich nicht speichern lassen.")
+
+// unlesbar erkennt, was PostgreSQL als Text ablehnt.
+func unlesbar(s string) bool { return !utf8.ValidString(s) || strings.ContainsRune(s, 0) }
+
+// Eigene liefert die Reisen der Person, die neueste zuerst.
+func (d *Dienst) Eigene(ctx context.Context, b Benutzer) ([]Reise, error) {
+	l, err := d.speicher.Reisen(ctx)
+	return slices.DeleteFunc(l, func(r Reise) bool { return r.Inhaber.ID != b.ID }), err
+}
+
+// ZuBearbeiten liefert einem Abrechner die Reisen aller anderen. Was auf ihn
+// wartet, steht vorne.
+func (d *Dienst) ZuBearbeiten(ctx context.Context, b Benutzer) ([]Reise, error) {
+	if b.Rolle != Abrechner {
+		return nil, ErrVerboten
+	}
+	l, err := d.speicher.Reisen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l = slices.DeleteFunc(l, func(r Reise) bool { return r.Inhaber.ID == b.ID })
+	rang := func(r Reise) int {
+		if r.Stand == Beantragt || r.Stand == Eingereicht {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(l, func(x, y Reise) int { return rang(x) - rang(y) })
+	return l, nil
+}
+
+// Reise liefert eine Reise samt Belegen und Verlauf. Fremde Reisen sehen nur
+// Abrechner. Alle anderen erfahren nicht einmal, dass es sie gibt.
+func (d *Dienst) Reise(ctx context.Context, b Benutzer, nr string) (Reise, error) {
+	if unlesbar(nr) {
+		return Reise{}, ErrNichtGefunden
+	}
+	r, err := d.speicher.Reise(ctx, nr)
+	if err == nil && r.Inhaber.ID != b.ID && b.Rolle != Abrechner {
+		err = ErrNichtGefunden
+	}
+	if err != nil {
+		return Reise{}, err
+	}
+	return r, nil
+}
+
+// DarfBearbeiten: Anträge ändern und Belege erfassen darf nur die reisende Person.
+func DarfBearbeiten(b Benutzer, r Reise) bool { return r.Inhaber.ID == b.ID }
+
+// DarfEntscheiden: Genehmigen und prüfen dürfen nur Abrechner, und nie die
+// eigene Reise (Vier-Augen-Prinzip).
+func DarfEntscheiden(b Benutzer, r Reise) bool {
+	return b.Rolle == Abrechner && r.Inhaber.ID != b.ID
+}
+
+// erlaubt liest die Reise und prüft ein Recht. Der Inhaber einer Reise ändert
+// sich nie, das Ergebnis bleibt daher bis zum Schreiben gültig.
+func (d *Dienst) erlaubt(ctx context.Context, b Benutzer, nr string, darf func(Benutzer, Reise) bool) (Reise, error) {
+	r, err := d.Reise(ctx, b, nr)
+	if err == nil && !darf(b, r) {
+		err = ErrVerboten
+	}
+	return r, err
+}
+
+// Entscheidung ist ein Schritt, den ein Abrechner auslöst.
+type Entscheidung string
+
+const (
+	Genehmigen   Entscheidung = "genehmigen"
+	Ablehnen     Entscheidung = "ablehnen"
+	Zurueckgeben Entscheidung = "zurueckgeben"
+	Abschliessen Entscheidung = "abschliessen"
+)
+
+// Entscheide führt eine Entscheidung aus. Ablehnen und Zurückgeben brauchen
+// eine Begründung.
+func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entscheidung, version int, bemerkung string) error {
+	if _, err := d.erlaubt(ctx, b, nr, DarfEntscheiden); err != nil {
+		return err
+	}
+	w := Wechsel{Version: version, Person: b.ID, Bemerkung: strings.TrimSpace(bemerkung)}
+	switch e {
+	case Genehmigen:
+		w.Von, w.Nach = Beantragt, Genehmigt
+	case Ablehnen:
+		w.Von, w.Nach = Beantragt, Abgelehnt
+	case Zurueckgeben:
+		w.Von, w.Nach = Eingereicht, Genehmigt
+	case Abschliessen:
+		w.Von, w.Nach = Eingereicht, Geprueft
+	default:
+		return ErrNichtGefunden
+	}
+	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
+		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
+	}
+	if unlesbar(w.Bemerkung) {
+		return errUnlesbar
+	}
+	if utf8.RuneCountInString(w.Bemerkung) > 1000 {
+		return fehler("Die Bemerkung darf höchstens 1000 Zeichen haben.")
+	}
+	return d.speicher.Wechsle(ctx, nr, w)
+}
+
+// ReicheEin übergibt die Abrechnung zur Prüfung. Danach sind Belege gesperrt.
+func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int) error {
+	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
+		return err
+	}
+	return d.speicher.Wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID})
+}
+
+const maxPositionen = 6
+
+// pruefeBeleg prüft die Angaben und ergänzt Bezeichnung und Summe. Die
+// Steuer jeder Position steht schon fest.
+func (d *Dienst) pruefeBeleg(b *Beleg, r Reise) error {
+	k, ok := kategorie(b.Art)
+	if !ok {
+		return fehler("Bitte die Art des Belegs auswählen.")
+	}
+	if b.Name = strings.TrimSpace(b.Name); b.Name == "" {
+		b.Name = k.Name
+	}
+	switch {
+	case unlesbar(b.Name):
+		return errUnlesbar
+	case zuLang(b.Name):
+		return fehler("Die Bezeichnung darf höchstens 200 Zeichen haben.")
+	}
+	tag, err := time.Parse(time.DateOnly, b.Datum)
+	if err != nil {
+		return fehler("Bitte das Datum des Belegs angeben.")
+	}
+	if tag.Before(r.Von.AddDate(-1, 0, 0)) || tag.After(r.Bis.AddDate(1, 0, 0)) {
+		return fehler("Das Datum des Belegs liegt mehr als ein Jahr neben der Reise.")
+	}
+	if len(b.Positionen) == 0 || len(b.Positionen) > maxPositionen {
+		return fehler(fmt.Sprintf("Ein Beleg braucht 1 bis %d Beträge.", maxPositionen))
+	}
+	b.Positionen = slices.Clone(b.Positionen)
+	saetze := d.Steuersaetze(b.Datum)
+	b.Betrag = 0
+	for i := range b.Positionen {
+		p := &b.Positionen[i]
+		if b.Ausland {
+			p.Satz, p.Steuer = 0, 0
+		}
+		switch {
+		case p.Brutto <= 0:
+			return fehler("Der Betrag muss größer als null sein.")
+		case !slices.Contains(saetze, p.Satz):
+			return fehler(fmt.Sprintf("Der Umsatzsteuersatz galt am %s nicht. Bitte einen anderen auswählen.", tag.Format("2.1.2006")))
+		case p.Satz == 0 && p.Steuer != 0:
+			return fehler("Bei 0 % kann keine Umsatzsteuer enthalten sein.")
+		case p.Steuer < 0 || p.Steuer >= p.Brutto:
+			return fehler("Die Umsatzsteuer muss kleiner als der Betrag sein.")
+		}
+		b.Betrag += p.Brutto
+	}
+	return nil
+}
+
+// Steuersaetze nennt die Umsatzsteuersätze in Promille, die an einem Tag gelten.
+func (d *Dienst) Steuersaetze(tag string) []int { return d.regeln.Steuersaetze(tag) }
+
+// BelegHinzufuegen speichert einen Beleg. Der Dateityp wird am Inhalt
+// erkannt, nicht am Dateinamen.
+func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, b Beleg, datei []byte) (int64, error) {
+	r, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten)
+	if err != nil {
+		return 0, err
+	}
+	if err := d.pruefeBeleg(&b, r); err != nil {
+		return 0, err
+	}
+	b.Typ = http.DetectContentType(datei)
+	if !slices.Contains([]string{"image/jpeg", "image/png", "application/pdf"}, b.Typ) {
+		return 0, fehler("Bitte ein Foto (JPEG oder PNG) oder ein PDF auswählen.")
+	}
+	return d.speicher.BelegAnlegen(ctx, nr, Genehmigt, b, datei)
+}
+
+// BelegAendern ändert die Angaben zu einem Beleg, nicht die Datei.
+func (d *Dienst) BelegAendern(ctx context.Context, wer Benutzer, nr string, b Beleg) error {
+	r, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten)
+	if err != nil {
+		return err
+	}
+	if err := d.pruefeBeleg(&b, r); err != nil {
+		return err
+	}
+	return d.speicher.BelegAendern(ctx, nr, Genehmigt, b)
+}
+
+// BelegLoeschen entfernt einen Beleg, solange die Reise nicht eingereicht ist.
+func (d *Dienst) BelegLoeschen(ctx context.Context, wer Benutzer, nr string, id int64) error {
+	if _, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+		return err
+	}
+	return d.speicher.BelegLoeschen(ctx, nr, Genehmigt, id)
+}
+
+// BelegDatei liefert das Belegbild an alle, die die Reise sehen dürfen.
+func (d *Dienst) BelegDatei(ctx context.Context, wer Benutzer, nr string, id int64) (string, []byte, error) {
+	if _, err := d.Reise(ctx, wer, nr); err != nil {
+		return "", nil, err
+	}
+	return d.speicher.BelegDatei(ctx, nr, id)
+}

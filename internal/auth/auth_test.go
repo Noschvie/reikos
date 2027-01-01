@@ -1,0 +1,170 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package auth_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/Noschvie/reikos/internal/auth"
+	"github.com/Noschvie/reikos/internal/pgtest"
+	"github.com/Noschvie/reikos/internal/trip"
+)
+
+type pruefer map[string]auth.Person
+
+func (p pruefer) Pruefe(_ context.Context, name, passwort string) (auth.Person, error) {
+	if person, ok := p[name]; ok && passwort == "richtig" {
+		return person, nil
+	}
+	return auth.Person{}, auth.ErrFalsch
+}
+
+func rene() auth.Person {
+	return auth.Person{Anbieter: "ldap", Kennung: "uuid-1", Name: "Rene Reisender", Rolle: trip.Reisender}
+}
+
+func dienst(t *testing.T, p auth.Pruefer) *auth.Dienst {
+	t.Helper()
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	return auth.NeuerDienst(p, db)
+}
+
+func TestKennungEntscheidetNichtDerName(t *testing.T) {
+	ctx := context.Background()
+	p := pruefer{"rene": rene()}
+	d := dienst(t, p)
+	s1, b1, err := d.Anmelden(ctx, "rene", "richtig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Dieselbe Kennung mit neuem Namen und neuer Rolle bleibt dasselbe Konto.
+	p["rene"] = auth.Person{Anbieter: "ldap", Kennung: "uuid-1", Name: "Rene Neuer", Rolle: trip.Abrechner}
+	s2, b2, err := d.Anmelden(ctx, "rene", "richtig")
+	if err != nil || b2.ID != b1.ID || s1 == s2 {
+		t.Errorf("umbenannt: %+v %+v %v", b1, b2, err)
+	}
+	if b, err := d.Benutzer(ctx, s1); err != nil || b.Rolle != trip.Abrechner || b.Name != "Rene Neuer" {
+		t.Errorf("ältere Sitzung: %+v %v", b, err)
+	}
+	// Derselbe Benutzername mit anderer Kennung ist jemand anderer.
+	for _, neu := range []auth.Person{
+		{Anbieter: "ldap", Kennung: "uuid-2", Name: "Rene Reisender", Rolle: trip.Reisender},
+		{Anbieter: "oidc", Kennung: "uuid-1", Name: "Rene Reisender", Rolle: trip.Reisender},
+	} {
+		p["rene"] = neu
+		if _, b, err := d.Anmelden(ctx, "rene", "richtig"); err != nil || b.ID == b1.ID {
+			t.Errorf("%+v bekam das Konto %d: %v", neu, b.ID, err)
+		}
+	}
+}
+
+func TestAbgelehnt(t *testing.T) {
+	ctx := context.Background()
+	d := dienst(t, pruefer{"rene": rene(), "ohne": {Anbieter: "ldap", Name: "Ohne Kennung", Rolle: trip.Reisender}, "rolle": {Anbieter: "ldap", Kennung: "x", Rolle: "chef"}})
+	for _, f := range [][2]string{{"rene", "falsch"}, {"rene", ""}, {"", "richtig"}, {"unbekannt", "richtig"}} {
+		if _, _, err := d.Anmelden(ctx, f[0], f[1]); !errors.Is(err, auth.ErrFalsch) {
+			t.Errorf("%q: %v", f, err)
+		}
+	}
+	for _, n := range []string{"ohne", "rolle"} {
+		if _, _, err := d.Anmelden(ctx, n, "richtig"); err == nil {
+			t.Errorf("%s angenommen", n)
+		}
+	}
+}
+
+func TestSitzungLaeuftAb(t *testing.T) {
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
+	ctx := context.Background()
+	b, err := db.BenutzerSpeichern(ctx, rene())
+	if err != nil {
+		t.Fatal(err)
+	}
+	jetzt := time.Now()
+	if err := db.SitzungAnlegen(ctx, [32]byte{1}, b.ID, jetzt, jetzt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := db.Sitzung(ctx, [32]byte{1}, jetzt.Add(59*time.Minute)); err != nil || got.ID != b.ID {
+		t.Errorf("vor Ablauf: %+v %v", got, err)
+	}
+	if _, err := db.Sitzung(ctx, [32]byte{1}, jetzt.Add(time.Hour)); !errors.Is(err, auth.ErrKeineSitzung) {
+		t.Errorf("nach Ablauf: %v", err)
+	}
+}
+
+// nichts ist ein Speicher, der nichts behält.
+type nichts struct{ auth.Speicher }
+
+func (nichts) BenutzerSpeichern(context.Context, auth.Person) (trip.Benutzer, error) {
+	return trip.Benutzer{ID: 1}, nil
+}
+func (nichts) SitzungAnlegen(context.Context, [32]byte, int64, time.Time, time.Time) error {
+	return nil
+}
+
+func TestZuVieleVersuche(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		d := auth.NeuerDienst(pruefer{"rene": rene(), "anna": rene()}, nichts{})
+		for range 10 {
+			if _, _, err := d.Anmelden(ctx, "rene", "falsch"); !errors.Is(err, auth.ErrFalsch) {
+				t.Fatal(err)
+			}
+		}
+		if _, _, err := d.Anmelden(ctx, " RENE ", "richtig"); !errors.Is(err, auth.ErrGesperrt) {
+			t.Errorf("nach zehn Fehlversuchen: %v", err)
+		}
+		if _, _, err := d.Anmelden(ctx, "anna", "richtig"); err != nil {
+			t.Errorf("andere Person: %v", err)
+		}
+		time.Sleep(5 * time.Minute)
+		if _, _, err := d.Anmelden(ctx, "rene", "richtig"); err != nil {
+			t.Errorf("nach der Sperre: %v", err)
+		}
+	})
+}
+
+// TestLDAP läuft gegen das Verzeichnis aus compose.yml, siehe
+// .github/workflows/tests.yml.
+func TestLDAP(t *testing.T) {
+	adresse, passwort := os.Getenv("TEST_LDAP_URL"), os.Getenv("TEST_PASSWORD")
+	if adresse == "" {
+		t.Skip("TEST_LDAP_URL ist nicht gesetzt")
+	}
+	const basis = "dc=example,dc=com"
+	l := auth.LDAP{URL: adresse, DN: "uid=admin,ou=people," + basis, Passwort: passwort, Basis: "ou=people," + basis, Filter: "(uid=%s)", Kennung: "entryUUID",
+		GruppeReisende: "cn=reikos-reisende,ou=groups," + basis, GruppeAbrechner: "CN=reikos-abrechner,OU=groups," + basis}
+	ctx := context.Background()
+	kennungen := map[string]bool{}
+	for name, soll := range map[string]auth.Person{"reisender": {Name: "Rene Reisender", Rolle: trip.Reisender}, "abrechner": {Name: "Anna Abrechner", Rolle: trip.Abrechner}} {
+		p, err := l.Pruefe(ctx, name, passwort)
+		if err != nil || p.Name != soll.Name || p.Rolle != soll.Rolle || p.Kennung == "" || p.Kennung == name {
+			t.Errorf("%s: %+v %v", name, p, err)
+		}
+		kennungen[p.Kennung] = true
+	}
+	if len(kennungen) != 2 {
+		t.Errorf("Kennungen %v", kennungen)
+	}
+	for _, f := range []struct {
+		name, passwort string
+		soll           error
+	}{
+		{"reisender", "falsch", auth.ErrFalsch}, {"reisender", "", auth.ErrFalsch}, {"niemand", passwort, auth.ErrFalsch},
+		{"*", passwort, auth.ErrFalsch}, {"reisender)(uid=*", passwort, auth.ErrFalsch}, {"admin", passwort, auth.ErrKeinZugang},
+	} {
+		if _, err := l.Pruefe(ctx, f.name, f.passwort); !errors.Is(err, f.soll) {
+			t.Errorf("%q: %v, erwartet %v", f.name, err, f.soll)
+		}
+	}
+	l.Passwort = "falsch"
+	if _, err := l.Pruefe(ctx, "reisender", passwort); err == nil || errors.Is(err, auth.ErrFalsch) {
+		t.Errorf("falsches Dienstkonto: %v", err)
+	}
+}

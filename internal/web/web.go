@@ -22,25 +22,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Noschvie/reikos/internal/anmeldung"
-	"github.com/Noschvie/reikos/internal/regeln"
-	"github.com/Noschvie/reikos/internal/reise"
+	"github.com/Noschvie/reikos/internal/auth"
+	"github.com/Noschvie/reikos/internal/rules"
+	"github.com/Noschvie/reikos/internal/trip"
 )
 
 //go:embed static
 var statisch embed.FS
 
-//go:embed vorlagen
+//go:embed templates
 var vorlagenDateien embed.FS
 
 const maxDatei = 10 << 20
 
-var vorlagen = ladeVorlagen("anmelden", "auswertung", "liste", "neu", "pruefung", "reise", "fehlerseite")
+var vorlagen = ladeVorlagen("login", "report", "list", "new", "review", "trip", "error")
 
 func ladeVorlagen(namen ...string) map[string]*template.Template {
 	m := map[string]*template.Template{}
 	for _, n := range namen {
-		m[n] = template.Must(template.New(n).Funcs(hilfen).ParseFS(vorlagenDateien, "vorlagen/rahmen.html", "vorlagen/"+n+".html"))
+		m[n] = template.Must(template.New(n).Funcs(hilfen).ParseFS(vorlagenDateien, "templates/layout.html", "templates/"+n+".html"))
 	}
 	return m
 }
@@ -48,17 +48,17 @@ func ladeVorlagen(namen ...string) map[string]*template.Template {
 // Server beantwortet alle Anfragen.
 type Server struct {
 	// Dienst führt die Schritte aus.
-	Dienst *reise.Dienst
+	Dienst *trip.Dienst
 	// Anmeldung stellt fest, wer anfragt.
-	Anmeldung *anmeldung.Dienst
+	Anmeldung *auth.Dienst
 	// SichereCookies verlangt HTTPS für das Sitzungscookie.
 	SichereCookies bool
 	// NachAnmeldung wird, falls gesetzt, nach jeder Anmeldung aufgerufen.
-	NachAnmeldung func(context.Context, reise.Benutzer) error
+	NachAnmeldung func(context.Context, trip.Benutzer) error
 	// Gesund prüft, ob die Datenbank antwortet.
 	Gesund func(context.Context) error
 	// Beispielbeleg legt einen Musterbeleg an. nil blendet den Knopf aus.
-	Beispielbeleg func(ctx context.Context, b reise.Benutzer, nummer string) (int64, error)
+	Beispielbeleg func(ctx context.Context, b trip.Benutzer, nummer string) (int64, error)
 }
 
 // Handler verbindet Adressen und Funktionen.
@@ -110,10 +110,10 @@ func kopfzeilen(h http.Handler) http.Handler {
 // zeige schreibt eine ganze Seite. Erst nach fehlerfreiem Aufbau wird gesendet.
 func zeige(w http.ResponseWriter, r *http.Request, status int, seite, titel string, inhalt any) {
 	c, err := r.Cookie("thema")
-	wer, _ := r.Context().Value(benutzerSchluessel{}).(reise.Benutzer)
+	wer, _ := r.Context().Value(benutzerSchluessel{}).(trip.Benutzer)
 	sende(w, status, seite, "rahmen", map[string]any{
 		"Seite": seite, "Titel": titel, "Inhalt": inhalt, "Dunkel": err == nil && c.Value == "dunkel",
-		"Wer": wer, "Prueft": wer.Rolle == reise.Abrechner,
+		"Wer": wer, "Prueft": wer.Rolle == trip.Abrechner,
 	})
 }
 
@@ -133,16 +133,16 @@ func sende(w http.ResponseWriter, status int, seite, teil string, daten any) {
 func fehlerseite(w http.ResponseWriter, r *http.Request, err error) {
 	status, text := http.StatusInternalServerError, "Da ist etwas schiefgegangen."
 	switch {
-	case errors.Is(err, reise.ErrNichtGefunden):
+	case errors.Is(err, trip.ErrNichtGefunden):
 		status, text = http.StatusNotFound, "Das gibt es nicht (mehr)."
-	case errors.Is(err, reise.ErrStand):
+	case errors.Is(err, trip.ErrStand):
 		status, text = http.StatusConflict, "Die Reise hat sich inzwischen geändert. Bitte öffne sie neu."
-	case errors.Is(err, reise.ErrVerboten):
+	case errors.Is(err, trip.ErrVerboten):
 		status, text = http.StatusForbidden, "Dafür fehlt dir die Berechtigung."
 	default:
 		slog.Error("Anfrage", "pfad", r.URL.Path, "fehler", err)
 	}
-	zeige(w, r, status, "fehlerseite", "Fehler", text)
+	zeige(w, r, status, "error", "Fehler", text)
 }
 
 func (s *Server) gesund(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +160,7 @@ func (s *Server) liste(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	zeige(w, r, http.StatusOK, "liste", "Meine Reisen", l)
+	zeige(w, r, http.StatusOK, "list", "Meine Reisen", l)
 }
 
 type kachel struct {
@@ -174,12 +174,12 @@ type option struct {
 }
 
 type neuSeite struct {
-	Antrag        reise.Antrag
-	Ergebnis      regeln.Ergebnis
+	Antrag        trip.Antrag
+	Ergebnis      rules.Ergebnis
 	Gerechnet     bool
 	Fehler        string
 	Kacheln       []kachel
-	Vorschlaege   []reise.Ziel
+	Vorschlaege   []trip.Ziel
 	Regionen      []region
 	AusreiseTag   string
 	EinreiseTag   string
@@ -190,7 +190,7 @@ type neuSeite struct {
 
 type region struct {
 	Name    string
-	Laender []regeln.Land
+	Laender []rules.Land
 }
 
 // landwahl ist eine Auswahlliste aller Länder.
@@ -206,12 +206,12 @@ func (n neuSeite) Wahl(id, name, gewaehlt string) landwahl {
 
 // etappenZeile ist eine Formularzeile für einen weiteren Ort.
 type etappenZeile struct {
-	reise.Etappe
+	trip.Etappe
 	Wahl landwahl
 }
 
 // Zeile baut eine Formularzeile. Ohne Angabe ist sie leer.
-func (n neuSeite) Zeile(e ...reise.Etappe) etappenZeile {
+func (n neuSeite) Zeile(e ...trip.Etappe) etappenZeile {
 	var z etappenZeile
 	if len(e) > 0 {
 		z.Etappe = e[0]
@@ -221,8 +221,8 @@ func (n neuSeite) Zeile(e ...reise.Etappe) etappenZeile {
 }
 
 // neuSeite rechnet den Antrag durch und stellt alles für die Anzeige zusammen.
-func (s *Server) neuSeite(a reise.Antrag) neuSeite {
-	n := neuSeite{Antrag: a, Projekte: reise.Projekte, Vorschlaege: slices.Clone(reise.Ziele)}
+func (s *Server) neuSeite(a trip.Antrag) neuSeite {
+	n := neuSeite{Antrag: a, Projekte: trip.Projekte, Vorschlaege: slices.Clone(trip.Ziele)}
 	for _, l := range s.Dienst.Laender() {
 		if i := len(n.Regionen) - 1; i < 0 || n.Regionen[i].Name != l.Region {
 			n.Regionen = append(n.Regionen, region{Name: l.Region})
@@ -230,17 +230,17 @@ func (s *Server) neuSeite(a reise.Antrag) neuSeite {
 		letzte := &n.Regionen[len(n.Regionen)-1]
 		letzte.Laender = append(letzte.Laender, l)
 		for _, ort := range l.Orte {
-			n.Vorschlaege = append(n.Vorschlaege, reise.Ziel{Ort: ort, Land: l.Schluessel})
+			n.Vorschlaege = append(n.Vorschlaege, trip.Ziel{Ort: ort, Land: l.Schluessel})
 		}
 	}
 	// Meist liegt die Grenze am ersten und am letzten Reisetag.
 	n.AusreiseTag = format("2006-01-02")(cmp.Or(a.Ausreise, a.Von))
 	n.EinreiseTag = format("2006-01-02")(cmp.Or(a.Einreise, a.Bis))
-	for _, f := range []option{{Wert: string(regeln.Bahn), Name: "Bahn"}, {Wert: string(regeln.Flug), Name: "Flug"}, {Wert: string(regeln.Privatauto), Name: "Privatauto"}, {Wert: string(regeln.Dienstwagen), Name: "Dienstwagen"}} {
+	for _, f := range []option{{Wert: string(rules.Bahn), Name: "Bahn"}, {Wert: string(rules.Flug), Name: "Flug"}, {Wert: string(rules.Privatauto), Name: "Privatauto"}, {Wert: string(rules.Dienstwagen), Name: "Dienstwagen"}} {
 		f.Gewaehlt = f.Wert == string(a.Fahrt)
 		n.Fahrten = append(n.Fahrten, f)
 	}
-	for _, f := range []option{{Wert: string(regeln.Hotel), Name: "Hotel mit Beleg"}, {Wert: string(regeln.Pauschale), Name: "Pauschale"}, {Wert: string(regeln.Gestellt), Name: "Quartier gestellt"}} {
+	for _, f := range []option{{Wert: string(rules.Hotel), Name: "Hotel mit Beleg"}, {Wert: string(rules.Pauschale), Name: "Pauschale"}, {Wert: string(rules.Gestellt), Name: "Quartier gestellt"}} {
 		f.Gewaehlt = f.Wert == string(a.Naechtigung)
 		n.Naechtigungen = append(n.Naechtigungen, f)
 	}
@@ -253,7 +253,7 @@ func (s *Server) neuSeite(a reise.Antrag) neuSeite {
 	return n
 }
 
-func antragKacheln(a reise.Antrag, e regeln.Ergebnis, ok bool) []kachel {
+func antragKacheln(a trip.Antrag, e rules.Ergebnis, ok bool) []kachel {
 	if !ok {
 		var k []kachel
 		for _, n := range []string{"Dauer", "Taggeld", "Nächtigung", "Fahrt", "Pauschalen gesamt"} {
@@ -267,22 +267,22 @@ func antragKacheln(a reise.Antrag, e regeln.Ergebnis, ok bool) []kachel {
 	switch {
 	case e.Naechte == 0:
 		nacht.Zusatz = "keine Nächtigung"
-	case a.Naechtigung == regeln.Pauschale && e.NachtSatz == 0:
+	case a.Naechtigung == rules.Pauschale && e.NachtSatz == 0:
 		nacht.Zusatz = "je Nacht nach Land"
-	case a.Naechtigung == regeln.Pauschale:
+	case a.Naechtigung == rules.Pauschale:
 		nacht.Zusatz = e.NachtSatz.String() + " je Nacht"
-	case a.Naechtigung == regeln.Hotel:
+	case a.Naechtigung == rules.Hotel:
 		nacht.Wert, nacht.Zusatz = "Beleg", "Hotelrechnung, keine Pauschale"
 		offen = append(offen, "Hotel")
 	}
 	fahrt := kachel{Name: "Fahrt", Wert: e.Fahrt.String(), Zusatz: "Dienstwagen"}
 	switch a.Fahrt {
-	case regeln.Privatauto:
+	case rules.Privatauto:
 		fahrt.Zusatz = fmt.Sprintf("%d km zu %s", a.Kilometer, e.KMSatz)
-	case regeln.Bahn:
+	case rules.Bahn:
 		fahrt.Wert, fahrt.Zusatz = "Beleg", "Ticket hochladen"
 		offen = append(offen, "Bahn")
-	case regeln.Flug:
+	case rules.Flug:
 		fahrt.Wert, fahrt.Zusatz = "Beleg", "Ticket hochladen"
 		offen = append(offen, "Flug")
 	}
@@ -297,7 +297,7 @@ func antragKacheln(a reise.Antrag, e regeln.Ergebnis, ok bool) []kachel {
 	return []kachel{dauer(e), taggeld(e), nacht, fahrt, summe}
 }
 
-func dauer(e regeln.Ergebnis) kachel {
+func dauer(e rules.Ergebnis) kachel {
 	k := kachel{Name: "Dauer", Wert: anzahl(len(e.Tage), "Tag", "Tage"), Zusatz: "keine Nächtigung"}
 	if e.Naechte > 0 {
 		k.Zusatz = anzahl(e.Naechte, "Nacht", "Nächte")
@@ -305,7 +305,7 @@ func dauer(e regeln.Ergebnis) kachel {
 	return k
 }
 
-func taggeld(e regeln.Ergebnis) kachel {
+func taggeld(e rules.Ergebnis) kachel {
 	k := kachel{Name: "Taggeld", Wert: e.Taggeld.String(), Zusatz: e.TagSatz.String() + " je vollem Tag"}
 	if e.TagSatz == 0 {
 		k.Zusatz = "mehrere Sätze, siehe Tagesplan"
@@ -321,19 +321,19 @@ func (s *Server) neu(w http.ResponseWriter, r *http.Request) {
 	jetzt := time.Now()
 	mo := time.Date(jetzt.Year(), jetzt.Month(), jetzt.Day(), 0, 0, 0, 0, time.UTC)
 	mo = mo.AddDate(0, 0, 7-(int(mo.Weekday())+6)%7)
-	zeige(w, r, http.StatusOK, "neu", "Neue Reise", s.neuSeite(reise.Antrag{
-		Ziel: reise.Ziele[0].Ort, Land: reise.Ziele[0].Land, Projekt: reise.Projekte[0], Kilometer: reise.Ziele[0].Kilometer,
+	zeige(w, r, http.StatusOK, "new", "Neue Reise", s.neuSeite(trip.Antrag{
+		Ziel: trip.Ziele[0].Ort, Land: trip.Ziele[0].Land, Projekt: trip.Projekte[0], Kilometer: trip.Ziele[0].Kilometer,
 		Von: mo.Add(7*time.Hour + 30*time.Minute), Bis: mo.AddDate(0, 0, 2).Add(15 * time.Hour),
-		Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel,
+		Fahrt: rules.Bahn, Naechtigung: rules.Hotel,
 	}))
 }
 
 // liesAntrag übernimmt die Formularfelder. Unlesbare Zeiten bleiben leer und
 // werden vom Regelwerk beanstandet.
-func liesAntrag(w http.ResponseWriter, r *http.Request) (reise.Antrag, error) {
+func liesAntrag(w http.ResponseWriter, r *http.Request) (trip.Antrag, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		return reise.Antrag{}, err
+		return trip.Antrag{}, err
 	}
 	f := r.PostForm
 	zeit := func(name string) time.Time {
@@ -350,21 +350,21 @@ func liesAntrag(w http.ResponseWriter, r *http.Request) (reise.Antrag, error) {
 		return ""
 	}
 	km, _ := strconv.Atoi(f.Get("kilometer"))
-	a := reise.Antrag{
+	a := trip.Antrag{
 		Ziel: f.Get("ziel"), Land: f.Get("land"), Ausreise: zeit("ausreise"), Einreise: zeit("einreise"), Projekt: f.Get("projekt"), Zweck: f.Get("zweck"), Adresse: f.Get("adresse"),
 		Von: zeit("von"), Bis: zeit("bis"), Kilometer: km,
-		Fahrt: regeln.Fahrt(f.Get("fahrt")), Naechtigung: regeln.Naechtigung(f.Get("naechtigung")),
-		Essen: map[string]regeln.Essen{},
+		Fahrt: rules.Fahrt(f.Get("fahrt")), Naechtigung: rules.Naechtigung(f.Get("naechtigung")),
+		Essen: map[string]rules.Essen{},
 	}
 	for i, ort := range f["weiter_ort"] {
 		ab, err := time.Parse("2006-01-02T15:04", feld("weiter_tag", i)+"T"+feld("weiter_zeit", i))
 		if err != nil {
 			ab = time.Time{}
 		}
-		a.Weitere = append(a.Weitere, reise.Etappe{Ab: ab, Ort: ort, Land: feld("weiter_land", i)})
+		a.Weitere = append(a.Weitere, trip.Etappe{Ab: ab, Ort: ort, Land: feld("weiter_land", i)})
 	}
 	for _, d := range f["mittag"] {
-		a.Essen[d] = regeln.Essen{Mittag: true}
+		a.Essen[d] = rules.Essen{Mittag: true}
 	}
 	for _, d := range f["abend"] {
 		e := a.Essen[d]
@@ -380,7 +380,7 @@ func (s *Server) vorschau(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
 		return
 	}
-	sende(w, http.StatusOK, "neu", "vorschau", s.neuSeite(a))
+	sende(w, http.StatusOK, "new", "vorschau", s.neuSeite(a))
 }
 
 func (s *Server) beantrage(w http.ResponseWriter, r *http.Request) {
@@ -390,10 +390,10 @@ func (s *Server) beantrage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nr, err := s.Dienst.Beantrage(r.Context(), werFragt(r), a)
-	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
+	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
 		n := s.neuSeite(a)
 		n.Fehler = "Noch nicht gesendet. " + ef.Text
-		zeige(w, r, http.StatusUnprocessableEntity, "neu", "Neue Reise", n)
+		zeige(w, r, http.StatusUnprocessableEntity, "new", "Neue Reise", n)
 		return
 	}
 	if err != nil {
@@ -413,7 +413,7 @@ func reiseURL(nr string, beleg int64) string {
 
 // belegEingabe hält Beträge als Text, damit Tippfehler stehen bleiben.
 type belegEingabe struct {
-	Art        reise.Art
+	Art        trip.Art
 	Name       string
 	Datum      string
 	Ausland    bool
@@ -443,11 +443,11 @@ func (n reiseSeite) Zeile(p ...positionEingabe) positionsZeile {
 	return z
 }
 
-func euro(c regeln.Cent) string { return strings.TrimSuffix(c.String(), " €") }
+func euro(c rules.Cent) string { return strings.TrimSuffix(c.String(), " €") }
 
 // neuerBeleg ist die Vorgabe für das leere Formular.
-func neuerBeleg(r reise.Reise) belegEingabe {
-	erste := reise.Arten[0]
+func neuerBeleg(r trip.Reise) belegEingabe {
+	erste := trip.Arten[0]
 	p := positionEingabe{Satz: erste.Satz}
 	if r.Ausland() {
 		p.Satz = 0
@@ -455,7 +455,7 @@ func neuerBeleg(r reise.Reise) belegEingabe {
 	return belegEingabe{Art: erste.Art, Datum: r.Von.Format(time.DateOnly), Ausland: r.Ausland(), Positionen: []positionEingabe{p}}
 }
 
-func eingabeAus(b reise.Beleg, r reise.Reise) belegEingabe {
+func eingabeAus(b trip.Beleg, r trip.Reise) belegEingabe {
 	e := belegEingabe{Art: b.Art, Name: b.Name, Datum: cmp.Or(b.Datum, r.Von.Format(time.DateOnly)), Ausland: b.Ausland}
 	for _, p := range b.Positionen {
 		x := positionEingabe{Betrag: euro(p.Brutto), Satz: p.Satz}
@@ -469,17 +469,17 @@ func eingabeAus(b reise.Beleg, r reise.Reise) belegEingabe {
 
 // steuerSeite ist die steuerliche Übersicht für den Abrechner.
 type steuerSeite struct {
-	reise.Steuer
-	Reise         reise.Reise
+	trip.Steuer
+	Reise         trip.Reise
 	Hinweise      []string
 	OhneVorsteuer bool // Abzug aus Taggeldern ist für diese Reise nicht eingeschaltet
 	Offen         bool // Angaben lassen sich ändern
 	Version       int
-	Belege        []reise.Beleg // mit österreichischer Umsatzsteuer
+	Belege        []trip.Beleg // mit österreichischer Umsatzsteuer
 }
 
 type reiseSeite struct {
-	Reise       reise.Reise
+	Reise       trip.Reise
 	Kacheln     []kachel
 	Route       []string
 	Fremd       bool // gehört jemand anderem
@@ -490,9 +490,9 @@ type reiseSeite struct {
 	Fehlende    string
 	Zuletzt     *hinweis
 	Fehler      string
-	Gewaehlt    *reise.Beleg
+	Gewaehlt    *trip.Beleg
 	Eingabe     belegEingabe
-	Arten       []reise.Kategorie
+	Arten       []trip.Kategorie
 	Steuer      *steuerSeite // nur für Abrechner
 	Saetze      []int
 	Beispiele   bool
@@ -520,18 +520,18 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 	n := reiseSeite{
 		Reise: re, Kacheln: reiseKacheln(re), Route: s.route(re.Antrag), Fehler: fehler, Version: len(re.Verlauf),
 		Fremd:       re.Inhaber.ID != wer.ID,
-		Wartet:      re.Stand == reise.Beantragt,
-		Offen:       re.Stand == reise.Genehmigt && reise.DarfBearbeiten(wer, re),
-		Entscheiden: (re.Stand == reise.Beantragt || re.Stand == reise.Eingereicht) && reise.DarfEntscheiden(wer, re),
+		Wartet:      re.Stand == trip.Beantragt,
+		Offen:       re.Stand == trip.Genehmigt && trip.DarfBearbeiten(wer, re),
+		Entscheiden: (re.Stand == trip.Beantragt || re.Stand == trip.Eingereicht) && trip.DarfEntscheiden(wer, re),
 		Fehlende:    strings.Join(re.Fehlende(), ", "),
-		Arten:       reise.Arten, Beispiele: s.Beispielbeleg != nil,
+		Arten:       trip.Arten, Beispiele: s.Beispielbeleg != nil,
 	}
 	if i := len(re.Verlauf) - 1; i >= 0 && re.Verlauf[i].Bemerkung != "" && (i == 0 || re.Verlauf[i-1].Nach != re.Verlauf[i].Nach) {
 		e := re.Verlauf[i]
-		n.Zuletzt = &hinweis{e.Person, e.Bemerkung, e.Nach == reise.Abgelehnt}
+		n.Zuletzt = &hinweis{e.Person, e.Bemerkung, e.Nach == trip.Abgelehnt}
 	}
 	if beleg != "neu" && len(re.Belege) > 0 {
-		i := slices.IndexFunc(re.Belege, func(b reise.Beleg) bool { return strconv.FormatInt(b.ID, 10) == beleg })
+		i := slices.IndexFunc(re.Belege, func(b trip.Beleg) bool { return strconv.FormatInt(b.ID, 10) == beleg })
 		n.Gewaehlt = &re.Belege[max(i, 0)]
 	}
 	switch {
@@ -543,25 +543,25 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		n.Eingabe = neuerBeleg(re)
 	}
 	n.Saetze = s.Dienst.Steuersaetze(n.Eingabe.Datum)
-	if reise.DarfEntscheiden(wer, re) {
+	if trip.DarfEntscheiden(wer, re) {
 		h, err := s.Dienst.Steuerhinweise(r.Context(), wer, re)
 		if err != nil {
 			fehlerseite(w, r, err)
 			return
 		}
 		n.Steuer = &steuerSeite{Steuer: re.Steuer(), Reise: re, Hinweise: h, Version: n.Version,
-			OhneVorsteuer: re.Berechnung.VorsteuerSatz == 0 && !re.Ausland(), Offen: re.Stand == reise.Eingereicht}
+			OhneVorsteuer: re.Berechnung.VorsteuerSatz == 0 && !re.Ausland(), Offen: re.Stand == trip.Eingereicht}
 		for _, b := range re.Belege {
 			if b.Umsatzsteuer() > 0 {
 				n.Steuer.Belege = append(n.Steuer.Belege, b)
 			}
 		}
 	}
-	zeige(w, r, status, "reise", re.Ziel, n)
+	zeige(w, r, status, "trip", re.Ziel, n)
 }
 
 // route beschreibt die Länderwechsel einer Auslandsreise.
-func (s *Server) route(a reise.Antrag) []string {
+func (s *Server) route(a trip.Antrag) []string {
 	if a.Ausreise.IsZero() {
 		return nil
 	}
@@ -569,7 +569,7 @@ func (s *Server) route(a reise.Antrag) []string {
 		return fmt.Sprintf("%s %s %s (%s)", ab.Format("2.1., 15:04"), was, ort, s.Dienst.Landname(land))
 	}
 	hin, zurueck := "Grenze, weiter nach", "Grenze, zurück in Österreich"
-	if a.Fahrt == regeln.Flug {
+	if a.Fahrt == rules.Flug {
 		hin, zurueck = "Abflug in Österreich nach", "Landung in Österreich"
 	}
 	l := []string{ort(a.Ausreise, hin, a.Ziel, a.Land)}
@@ -579,7 +579,7 @@ func (s *Server) route(a reise.Antrag) []string {
 	return append(l, a.Einreise.Format("2.1., 15:04 ")+zurueck)
 }
 
-func reiseKacheln(r reise.Reise) []kachel {
+func reiseKacheln(r trip.Reise) []kachel {
 	e := r.Berechnung
 	belege := kachel{Name: "Belege", Wert: r.Belegsumme().String(), Zusatz: "noch keine"}
 	if n := len(r.Belege); n > 0 {
@@ -587,9 +587,9 @@ func reiseKacheln(r reise.Reise) []kachel {
 	}
 	summe := kachel{Name: "Erstattung", Wert: r.Erstattung().String(), Zusatz: "inklusive Belege", Summe: true}
 	switch r.Stand {
-	case reise.Beantragt, reise.Abgelehnt:
+	case trip.Beantragt, trip.Abgelehnt:
 		summe.Zusatz = "ohne Belege"
-	case reise.Bezahlt:
+	case trip.Bezahlt:
 		summe.Zusatz = "überwiesen"
 	}
 	if p := r.Steuer().Summe.Pflichtig; p > 0 {
@@ -604,7 +604,7 @@ func (s *Server) pruefung(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	zeige(w, r, http.StatusOK, "pruefung", "Genehmigen und prüfen", l)
+	zeige(w, r, http.StatusOK, "review", "Genehmigen und prüfen", l)
 }
 
 // version ist der Stand des Verlaufs, den die Person vor sich hatte.
@@ -629,8 +629,8 @@ func (s *Server) einreichen(w http.ResponseWriter, r *http.Request) {
 func (s *Server) entscheiden(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	nr := r.PathValue("nr")
-	err := s.Dienst.Entscheide(r.Context(), werFragt(r), nr, reise.Entscheidung(r.PostFormValue("schritt")), version(r), r.PostFormValue("bemerkung"))
-	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
+	err := s.Dienst.Entscheide(r.Context(), werFragt(r), nr, trip.Entscheidung(r.PostFormValue("schritt")), version(r), r.PostFormValue("bemerkung"))
+	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
 		s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, ef.Text)
 		return
 	}
@@ -648,7 +648,7 @@ func (s *Server) steuer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
 		return
 	}
-	a := reise.Steuerangaben{PflichtigAb: r.PostForm.Get("pflichtig_ab"), PflichtigNacht: r.PostForm.Has("pflichtig_nacht"), Abzug: map[int64]*bool{}, Version: version(r)}
+	a := trip.Steuerangaben{PflichtigAb: r.PostForm.Get("pflichtig_ab"), PflichtigNacht: r.PostForm.Has("pflichtig_nacht"), Abzug: map[int64]*bool{}, Version: version(r)}
 	// Nicht angehakte Belege überträgt der Browser nicht, daher die ganze Liste.
 	for _, x := range r.PostForm["beleg"] {
 		id, _ := strconv.ParseInt(x, 10, 64) // 0 gibt es nie
@@ -657,7 +657,7 @@ func (s *Server) steuer(w http.ResponseWriter, r *http.Request) {
 	}
 	nr := r.PathValue("nr")
 	err := s.Dienst.SteuerSpeichern(r.Context(), werFragt(r), nr, a)
-	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
+	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
 		s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, "Nicht gespeichert. "+ef.Text)
 		return
 	}
@@ -669,7 +669,7 @@ func (s *Server) steuer(w http.ResponseWriter, r *http.Request) {
 }
 
 type auswertungSeite struct {
-	reise.Auswertung
+	trip.Auswertung
 	Monat, Vorher, Nachher, Name string
 }
 
@@ -685,21 +685,21 @@ func (s *Server) auswertung(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	zeige(w, r, http.StatusOK, "auswertung", "Auswertung "+n.Name, n)
+	zeige(w, r, http.StatusOK, "report", "Auswertung "+n.Name, n)
 }
 
 // liesBeleg übernimmt das Belegformular. Die Eingabe kommt auch bei einem
 // Fehler zurück, damit sie stehen bleibt.
-func liesBeleg(r *http.Request) (reise.Beleg, belegEingabe, error) {
+func liesBeleg(r *http.Request) (trip.Beleg, belegEingabe, error) {
 	if err := r.ParseForm(); err != nil {
-		return reise.Beleg{}, belegEingabe{}, err
+		return trip.Beleg{}, belegEingabe{}, err
 	}
 	f := r.PostForm
 	if r.MultipartForm != nil {
 		f = r.MultipartForm.Value
 	}
-	e := belegEingabe{Art: reise.Art(f.Get("art")), Name: f.Get("bezeichnung"), Datum: f.Get("datum"), Ausland: f.Has("ausland")}
-	b := reise.Beleg{Art: e.Art, Name: e.Name, Datum: e.Datum, Ausland: e.Ausland}
+	e := belegEingabe{Art: trip.Art(f.Get("art")), Name: f.Get("bezeichnung"), Datum: f.Get("datum"), Ausland: f.Has("ausland")}
+	b := trip.Beleg{Art: e.Art, Name: e.Name, Datum: e.Datum, Ausland: e.Ausland}
 	var fehler error
 	for i, betrag := range f["betrag"] {
 		x := positionEingabe{Betrag: betrag, Satz: -1} // -1 wird vom Dienst beanstandet
@@ -712,18 +712,18 @@ func liesBeleg(r *http.Request) (reise.Beleg, belegEingabe, error) {
 			x.Steuer = strings.TrimSpace(l[i])
 		}
 		e.Positionen = append(e.Positionen, x)
-		p := reise.Position{Satz: x.Satz}
+		p := trip.Position{Satz: x.Satz}
 		var err error
-		if p.Brutto, err = regeln.LiesBetrag(x.Betrag); err != nil {
+		if p.Brutto, err = rules.LiesBetrag(x.Betrag); err != nil {
 			fehler = cmp.Or(fehler, err)
 			continue
 		}
 		if x.Steuer != "" && !e.Ausland {
-			if p.Steuer, err = regeln.LiesBetrag(x.Steuer); err != nil {
+			if p.Steuer, err = rules.LiesBetrag(x.Steuer); err != nil {
 				fehler = cmp.Or(fehler, err)
 			}
 		} else if x.Satz > 0 {
-			p.Steuer = regeln.Enthalten(p.Brutto, x.Satz)
+			p.Steuer = rules.Enthalten(p.Brutto, x.Satz)
 		}
 		b.Positionen = append(b.Positionen, p)
 	}
@@ -760,7 +760,7 @@ func (s *Server) belegNeu(w http.ResponseWriter, r *http.Request) {
 func liesDatei(r *http.Request) ([]byte, error) {
 	d, kopf, err := r.FormFile("datei")
 	if err != nil || kopf.Size == 0 {
-		return nil, regeln.Eingabefehler{Text: "Bitte ein Foto oder PDF auswählen."}
+		return nil, rules.Eingabefehler{Text: "Bitte ein Foto oder PDF auswählen."}
 	}
 	defer d.Close()
 	return io.ReadAll(d)
@@ -768,7 +768,7 @@ func liesDatei(r *http.Request) ([]byte, error) {
 
 // nachBeleg leitet nach Erfolg weiter oder zeigt das Formular mit dem Fehler.
 func (s *Server) nachBeleg(w http.ResponseWriter, r *http.Request, err error, id int64, auswahl string, e belegEingabe) {
-	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
+	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
 		s.zeigeReise(w, r, http.StatusUnprocessableEntity, auswahl, &e, "Nicht gespeichert. "+ef.Text)
 		return
 	}
