@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Das Programm reikos startet den Webserver.
 package main
 
@@ -11,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -81,6 +85,41 @@ func ldapAusUmgebung() (anmeldung.LDAP, error) {
 	return l, nil
 }
 
+// zahlungAusUmgebung liest, was der Dienstgeber abweichend von den
+// steuerfreien Sätzen zahlt. Unlesbare Werte verhindern den Start, damit
+// niemand unbemerkt mit falschen Beträgen rechnet.
+func zahlungAusUmgebung() (z regeln.Zahlung, err error) {
+	betrag := func(name string) (c regeln.Cent) {
+		if w := os.Getenv(name); w != "" && err == nil {
+			if c, err = regeln.LiesBetrag(w); err != nil {
+				err = fmt.Errorf("%s: %q ist kein Betrag wie 35,00", name, w)
+			}
+		}
+		return c
+	}
+	schalter := func(name string, vorgabe bool) bool {
+		switch w := os.Getenv(name); w {
+		case "":
+			return vorgabe
+		case "ja", "nein":
+			return w == "ja"
+		default:
+			err = cmp.Or(err, fmt.Errorf("%s: möglich sind ja und nein, nicht %q", name, w))
+			return vorgabe
+		}
+	}
+	z = regeln.Zahlung{
+		TagInland: betrag("ZAHLUNG_TAGGELD"), NachtInland: betrag("ZAHLUNG_NAECHTIGUNG"),
+		EssenUngekuerzt: !schalter("ZAHLUNG_ESSEN_KUERZEN", true), Vorsteuer: schalter("VORSTEUER_TAGGELD", false),
+	}
+	if w := os.Getenv("ZAHLUNG_AUSLAND_PROZENT"); w != "" && err == nil {
+		if z.AuslandProzent, err = strconv.Atoi(w); err != nil {
+			err = fmt.Errorf("ZAHLUNG_AUSLAND_PROZENT: %q ist keine ganze Zahl", w)
+		}
+	}
+	return z, err
+}
+
 func starte(adresse, datenbank string, beispiele bool) error {
 	ctx, stopp := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopp()
@@ -91,6 +130,13 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	}
 	werk, err := regeln.NeuOesterreich(regeln.Methode(cmp.Or(os.Getenv("TAGGELD_METHODE"), string(regeln.Kalendertag))))
 	if err != nil {
+		return err
+	}
+	zahlung, err := zahlungAusUmgebung()
+	if err != nil {
+		return err
+	}
+	if werk, err = werk.Mit(zahlung); err != nil {
 		return err
 	}
 	db, err := postgres.Oeffne(ctx, datenbank)

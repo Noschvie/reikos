@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package web
 
 import (
@@ -159,7 +162,7 @@ func TestFremdeReiseAendern(t *testing.T) {
 	h := server(t)
 	rene := browser(t, h, "reisender")
 	_, vorher := lade(t, rene, h.URL+salzburg)
-	beleg := url.Values{"art": {"taxi"}, "betrag": {"1,00"}, "steuer": {"10"}}
+	beleg := url.Values{"art": {"taxi"}, "betrag": {"1,00"}, "satz": {"100"}, "datum": {"2027-01-18"}}
 	for wer, soll := range map[string]int{"zweiter": http.StatusNotFound, "abrechner": http.StatusForbidden} {
 		c := browser(t, h, wer)
 		for p, f := range map[string]url.Values{"/einreichen": {"version": {"2"}}, "/belege/1": beleg, "/belege/1/loeschen": nil, "/beispielbeleg": nil} {
@@ -241,9 +244,9 @@ func TestEingabenWerdenMaskiert(t *testing.T) {
 	const nr = "/reisen/R-2027-003"
 	_, text = schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("genehmigen", "1", boese))
 	seiten = append(seiten, text)
-	_, text = schicke(t, rene, h.URL+salzburg+"/belege/1", url.Values{"art": {"bahn"}, "bezeichnung": {boese}, "betrag": {"84,20"}, "steuer": {"10"}})
+	_, text = schicke(t, rene, h.URL+salzburg+"/belege/1", url.Values{"art": {"bahn"}, "bezeichnung": {boese}, "betrag": {"84,20"}, "satz": {"100"}, "datum": {"2027-01-18"}})
 	seiten = append(seiten, text)
-	_, text = schicke(t, rene, h.URL+salzburg+"/belege/1", url.Values{"art": {"bahn"}, "bezeichnung": {boese}, "betrag": {boese}, "steuer": {"10"}})
+	_, text = schicke(t, rene, h.URL+salzburg+"/belege/1", url.Values{"art": {"bahn"}, "bezeichnung": {boese}, "betrag": {boese}, "satz": {"100"}, "datum": {"2027-01-18"}})
 	seiten = append(seiten, text)
 	for _, p := range []string{"/reisen", nr} {
 		_, text = lade(t, rene, h.URL+p)
@@ -305,10 +308,10 @@ func TestUnbrauchbareAnfragen(t *testing.T) {
 	}
 
 	for name, f := range map[string]url.Values{
-		"ohne Steuersatz": {"art": {"taxi"}, "betrag": {"1,00"}},
-		"ohne Art":        {"betrag": {"1,00"}, "steuer": {"10"}},
-		"Nullzeichen":     {"art": {"taxi"}, "betrag": {"1,00"}, "steuer": {"10"}, "bezeichnung": {"a\x00"}},
-		"null Euro":       {"art": {"taxi"}, "betrag": {"0,00"}, "steuer": {"10"}},
+		"ohne Steuersatz": {"art": {"taxi"}, "betrag": {"1,00"}, "datum": {"2027-01-18"}},
+		"ohne Art":        {"betrag": {"1,00"}, "satz": {"100"}, "datum": {"2027-01-18"}},
+		"Nullzeichen":     {"art": {"taxi"}, "betrag": {"1,00"}, "satz": {"100"}, "datum": {"2027-01-18"}, "bezeichnung": {"a\x00"}},
+		"null Euro":       {"art": {"taxi"}, "betrag": {"0,00"}, "satz": {"100"}, "datum": {"2027-01-18"}},
 	} {
 		if status, text := schicke(t, rene, h.URL+salzburg+"/belege/1", f); status != http.StatusUnprocessableEntity || !strings.Contains(text, "Nicht gespeichert.") {
 			t.Errorf("Beleg %s: %d", name, status)

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2027 Noschvie
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Testinstanz im internen Netz, per http und mit eigenem LDAP. Nur für Testdaten.
 name: reikos
 
@@ -12,6 +15,11 @@ services:
     environment:
       BEISPIELE: "${BEISPIELE:-ja}"
       TAGGELD_METHODE: "${TAGGELD_METHODE:-kalendertag}"
+      ZAHLUNG_TAGGELD: "${ZAHLUNG_TAGGELD:-}"
+      ZAHLUNG_NAECHTIGUNG: "${ZAHLUNG_NAECHTIGUNG:-}"
+      ZAHLUNG_AUSLAND_PROZENT: "${ZAHLUNG_AUSLAND_PROZENT:-}"
+      ZAHLUNG_ESSEN_KUERZEN: "${ZAHLUNG_ESSEN_KUERZEN:-ja}"
+      VORSTEUER_TAGGELD: "${VORSTEUER_TAGGELD:-nein}"
       TMPDIR: /tmp
       PGHOST: db
       PGUSER: reikos

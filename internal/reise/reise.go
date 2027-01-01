@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package reise enthält den Ablauf einer Reise: anlegen, genehmigen, Belege
 // erfassen, einreichen. Gerechnet wird über regeln.Regelwerk, gespeichert
 // über Speicher.
@@ -6,6 +9,7 @@ package reise
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Noschvie/reikos/internal/regeln"
@@ -120,6 +124,10 @@ type Reise struct {
 	Berechnung regeln.Ergebnis
 	Belege     []Beleg // ohne Dateiinhalt
 	Verlauf    []Eintrag
+	// PflichtigAb ist der erste Tag, ab dem das Taggeld nach Entscheidung des
+	// Abrechners voll steuerpflichtig ist ("2027-01-18"), sonst leer.
+	PflichtigAb    string
+	PflichtigNacht bool // gilt auch für das Nächtigungsgeld
 }
 
 // Erstattung ist die Summe aus Pauschalen und Belegen.
@@ -157,36 +165,102 @@ func (r Reise) Fehlende() []string {
 type Art string
 
 const (
-	ArtHotel    Art = "hotel"
-	ArtBahn     Art = "bahn"
-	ArtFlug     Art = "flug"
-	ArtTaxi     Art = "taxi"
-	ArtSonstige Art = "sonstige"
+	ArtHotel       Art = "hotel"
+	ArtBahn        Art = "bahn"
+	ArtFlug        Art = "flug"
+	ArtTaxi        Art = "taxi"
+	ArtParken      Art = "parken"
+	ArtMaut        Art = "maut"
+	ArtTreibstoff  Art = "treibstoff"
+	ArtMietwagen   Art = "mietwagen"
+	ArtVerpflegung Art = "verpflegung"
+	ArtBewirtung   Art = "bewirtung"
+	ArtSonstige    Art = "sonstige"
 )
 
-// Arten in der Reihenfolge der Auswahl, mit ihren Bezeichnungen.
-var Arten = []struct {
+// Kategorie beschreibt eine Art von Beleg.
+type Kategorie struct {
 	Art  Art
 	Name string
-}{{ArtHotel, "Hotel"}, {ArtBahn, "Bahnticket"}, {ArtFlug, "Flugticket"}, {ArtTaxi, "Taxi"}, {ArtSonstige, "Sonstiges"}}
+	Satz int // üblicher Umsatzsteuersatz in Promille, als Vorschlag
+	// OhneAbzug begründet, warum die Umsatzsteuer hier im Regelfall keine
+	// abziehbare Vorsteuer ist. Leer heißt abziehbar.
+	OhneAbzug string
+}
 
-// Steuersaetze sind die wählbaren Umsatzsteuersätze in Prozent.
-var Steuersaetze = []int{0, 10, 13, 20}
+const pkw = "Kosten für Pkw"
+
+// Arten in der Reihenfolge der Auswahl.
+var Arten = []Kategorie{
+	{ArtHotel, "Hotel", 100, ""},
+	{ArtBahn, "Bahnticket", 100, ""},
+	{ArtFlug, "Flugticket", 130, ""},
+	{ArtTaxi, "Taxi", 100, ""},
+	{ArtParken, "Parken", 200, pkw},
+	{ArtMaut, "Maut", 200, pkw},
+	{ArtTreibstoff, "Treibstoff", 200, pkw},
+	{ArtMietwagen, "Mietwagen", 200, pkw},
+	{ArtVerpflegung, "Eigenes Essen", 100, "nur über das Taggeld abziehbar"},
+	{ArtBewirtung, "Geschäftsessen", 100, "nur mit Nachweis der Werbung"},
+	{ArtSonstige, "Sonstiges", 200, ""},
+}
+
+func kategorie(a Art) (Kategorie, bool) {
+	i := slices.IndexFunc(Arten, func(k Kategorie) bool { return k.Art == a })
+	if i < 0 {
+		return Kategorie{}, false
+	}
+	return Arten[i], true
+}
+
+// Position ist der Teil eines Belegs mit einem Umsatzsteuersatz.
+type Position struct {
+	Satz   int         `json:"satz"` // Promille
+	Brutto regeln.Cent `json:"brutto"`
+	Steuer regeln.Cent `json:"steuer"` // laut Beleg, sonst herausgerechnet
+}
+
+// Abweichung sagt, wie weit die Steuer vom Satz abweicht.
+func (p Position) Abweichung() regeln.Cent { return p.Steuer - regeln.Enthalten(p.Brutto, p.Satz) }
 
 // Beleg ist ein Beleg ohne seinen Dateiinhalt.
 type Beleg struct {
-	ID     int64
-	Art    Art
-	Name   string
-	Betrag regeln.Cent
-	Steuer int // Umsatzsteuersatz in Prozent
-	Typ    string
+	ID         int64
+	Art        Art
+	Name       string
+	Datum      string      // "2027-01-18", leer bei Belegen aus älteren Versionen
+	Betrag     regeln.Cent // Summe der Positionen
+	Ausland    bool        // ausländischer Beleg, enthält keine österreichische Umsatzsteuer
+	Positionen []Position
+	Typ        string
+	// Abzug ist die Entscheidung des Abrechners, ob die Umsatzsteuer als
+	// Vorsteuer abgezogen wird. nil heißt: Vorgabe der Kategorie.
+	Abzug *bool
 }
 
-// Umsatzsteuer rechnet die enthaltene Umsatzsteuer heraus.
-func (b Beleg) Umsatzsteuer() regeln.Cent {
-	n := int64(100 + b.Steuer)
-	return regeln.Cent((2*int64(b.Betrag)*int64(b.Steuer) + n) / (2 * n))
+// OhneAbzug begründet, warum die Vorgabe keinen Abzug vorsieht.
+func (b Beleg) OhneAbzug() string {
+	k, _ := kategorie(b.Art)
+	return k.OhneAbzug
+}
+
+// Abziehbar sagt, ob die Umsatzsteuer als Vorsteuer zählt.
+func (b Beleg) Abziehbar() bool {
+	if b.Ausland {
+		return false
+	}
+	if b.Abzug != nil {
+		return *b.Abzug
+	}
+	return b.OhneAbzug() == ""
+}
+
+// Umsatzsteuer ist die auf dem Beleg enthaltene österreichische Umsatzsteuer.
+func (b Beleg) Umsatzsteuer() (s regeln.Cent) {
+	for _, p := range b.Positionen {
+		s += p.Steuer
+	}
+	return s
 }
 
 // Wechsel beschreibt einen Übergang im Ablauf.
@@ -211,7 +285,13 @@ type Speicher interface {
 	Anlegen(ctx context.Context, r Reise) (nummer string, err error)
 	Wechsle(ctx context.Context, nummer string, w Wechsel) error
 
+	// SteuerSpeichern hält steuerliche Angaben fest, wenn Stand und Version
+	// noch stimmen, und vermerkt das im Verlauf.
+	SteuerSpeichern(ctx context.Context, nummer string, erlaubt Stand, s Steuerangaben) error
+
 	BelegAnlegen(ctx context.Context, nummer string, erlaubt Stand, b Beleg, datei []byte) (int64, error)
+	// BelegAendern lässt Abzug unverändert. Ändern sich Art oder Ausland,
+	// gilt wieder die Vorgabe.
 	BelegAendern(ctx context.Context, nummer string, erlaubt Stand, b Beleg) error
 	BelegLoeschen(ctx context.Context, nummer string, erlaubt Stand, id int64) error
 	BelegDatei(ctx context.Context, nummer string, id int64) (typ string, datei []byte, err error)

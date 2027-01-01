@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package reise_test
 
 import (
@@ -56,7 +59,7 @@ func neu(t *testing.T) (*reise.Dienst, *merker) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &merker{r: reise.Reise{Inhaber: rene, Stand: reise.Genehmigt}}
+	m := &merker{r: reise.Reise{Inhaber: rene, Stand: reise.Genehmigt, Antrag: nachGraz()}}
 	return reise.NeuerDienst(o, m), m
 }
 
@@ -210,7 +213,9 @@ func TestEtappen(t *testing.T) {
 	}
 }
 
-func taxi() reise.Beleg { return reise.Beleg{ID: 1, Art: reise.ArtTaxi, Betrag: 1840, Steuer: 10} }
+func taxi() reise.Beleg {
+	return reise.Beleg{ID: 1, Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: []reise.Position{{Satz: 100, Brutto: 1840, Steuer: 167}}}
+}
 
 // Entscheidend ist der Inhalt der Datei, nicht ihr Name.
 func TestDateitypen(t *testing.T) {
@@ -247,9 +252,9 @@ func TestBelegangaben(t *testing.T) {
 		aendere func(*reise.Beleg)
 		ok      bool
 	}{
-		"ein Cent":            {func(b *reise.Beleg) { b.Betrag = 1 }, true},
-		"null":                {func(b *reise.Beleg) { b.Betrag = 0 }, false},
-		"negativ":             {func(b *reise.Beleg) { b.Betrag = -1 }, false},
+		"ein Cent":            {func(b *reise.Beleg) { b.Positionen = []reise.Position{{Satz: 100, Brutto: 1}} }, true},
+		"null":                {func(b *reise.Beleg) { b.Positionen = []reise.Position{{Satz: 100, Brutto: 0}} }, false},
+		"negativ":             {func(b *reise.Beleg) { b.Positionen = []reise.Position{{Satz: 100, Brutto: -1}} }, false},
 		"Art fehlt":           {func(b *reise.Beleg) { b.Art = "" }, false},
 		"Art unbekannt":       {func(b *reise.Beleg) { b.Art = "krankenkosten" }, false},
 		"Art großgeschrieben": {func(b *reise.Beleg) { b.Art = "Taxi" }, false},

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Nur Komfort: Beträge neu laden und hell/dunkel umschalten.
 // Gerechnet wird ausschließlich auf dem Server.
 const wurzel = document.documentElement;
@@ -102,4 +105,39 @@ if (antrag) {
     if (e.target.matches('.ort')) uebernimm(e.target);
     neuLaden();
   });
+}
+
+// Belegformular: üblichen Steuersatz zur Art vorschlagen, weitere Zeilen.
+const positionen = document.getElementById('positionen');
+const neuePosition = document.getElementById('position-neu');
+if (positionen && neuePosition) {
+  const art = document.getElementById('art');
+  const vorschlag = () => art.selectedOptions[0].dataset.satz;
+  let letzter = vorschlag();
+  const knoepfe = () => {
+    for (const k of positionen.querySelectorAll('.entfernen')) k.hidden = positionen.children.length < 2;
+    neuePosition.hidden = positionen.children.length >= 6 || document.getElementById('ausland').checked;
+  };
+  art.addEventListener('change', () => {
+    const satz = positionen.querySelector('select');
+    if (satz.value === letzter) satz.value = vorschlag();
+    letzter = vorschlag();
+  });
+  neuePosition.addEventListener('click', () => {
+    positionen.append(document.getElementById('position-leer').content.cloneNode(true));
+    positionen.lastElementChild.querySelector('input').focus();
+    knoepfe();
+  });
+  positionen.addEventListener('click', (e) => {
+    if (!e.target.closest('.entfernen')) return;
+    e.target.closest('.position').remove();
+    neuePosition.focus();
+    knoepfe();
+  });
+  document.getElementById('ausland').addEventListener('change', (e) => {
+    const satz = positionen.querySelector('select');
+    if (!e.target.checked && satz.value === '0') satz.value = vorschlag();
+    knoepfe();
+  });
+  knoepfe();
 }

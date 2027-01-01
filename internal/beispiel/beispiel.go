@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package beispiel füllt eine leere Datenbank mit erfundenen Reisen.
 package beispiel
 
@@ -59,10 +62,10 @@ func Fuelle(ctx context.Context, d *reise.Dienst, s Speicher, wer reise.Benutzer
 		}
 	}
 	const salzburg = "R-2026-148"
-	if _, err = beleg(ctx, d, wer, salzburg, "bahn.png", reise.Beleg{Art: reise.ArtBahn, Name: "Bahnticket", Betrag: 8420, Steuer: 10}); err != nil {
+	if _, err = beleg(ctx, d, wer, salzburg, "bahn.png", reise.Beleg{Art: reise.ArtBahn, Name: "Bahnticket", Datum: "2026-12-14", Positionen: position(8420, 100)}); err != nil {
 		return err
 	}
-	_, err = beleg(ctx, d, wer, salzburg, "hotel.png", reise.Beleg{Art: reise.ArtHotel, Name: "Hotel, 1 Nacht", Betrag: 11900, Steuer: 10})
+	_, err = beleg(ctx, d, wer, salzburg, "hotel.png", reise.Beleg{Art: reise.ArtHotel, Name: "Hotel, 1 Nacht", Datum: "2026-12-15", Positionen: position(11900, 100)})
 	return err
 }
 
@@ -72,11 +75,12 @@ func Taxi(ctx context.Context, d *reise.Dienst, wer reise.Benutzer, nummer strin
 	if err != nil {
 		return 0, err
 	}
-	b := reise.Beleg{Art: reise.ArtTaxi, Name: "Taxi zum Kunden", Betrag: 1840, Steuer: 10}
-	if r.Ausland() {
-		b.Steuer = 0
-	}
+	b := reise.Beleg{Art: reise.ArtTaxi, Name: "Taxi zum Kunden", Datum: r.Von.Format(time.DateOnly), Ausland: r.Ausland(), Positionen: position(1840, 100)}
 	return beleg(ctx, d, wer, nummer, "taxi.png", b)
+}
+
+func position(brutto regeln.Cent, satz int) []reise.Position {
+	return []reise.Position{{Satz: satz, Brutto: brutto, Steuer: regeln.Enthalten(brutto, satz)}}
 }
 
 func beleg(ctx context.Context, d *reise.Dienst, wer reise.Benutzer, nummer, bild string, b reise.Beleg) (int64, error) {

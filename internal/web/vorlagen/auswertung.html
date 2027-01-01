@@ -1,0 +1,13 @@
+{{/* SPDX-FileCopyrightText: 2027 Noschvie
+     SPDX-License-Identifier: AGPL-3.0-or-later */}}
+{{define "inhalt"}}
+<div class="titel"><div><h1>Auswertung {{.Name}}</h1><p class="klein">Geprüfte und ausbezahlte Reisen, die in diesem Monat enden, auch die eigenen.</p></div>
+<form class="zeile" method="get" action="/auswertung"><a class="knopf" href="?monat={{.Vorher}}">Voriger Monat</a><a class="knopf" href="?monat={{.Nachher}}">Nächster Monat</a></form></div>
+{{if .Reisen}}
+<section class="karte"><h2>Summen</h2>{{template "steuertabelle" .Steuer}}</section>
+<section class="karte"><h2>Je Reise</h2><div class="rollen"><table>
+<thead><tr><th scope="col">Person</th><th scope="col">Reise</th><th scope="col" class="zahl">Betrag</th><th scope="col" class="zahl">Steuerfrei</th><th scope="col" class="zahl">Steuerpflichtig</th><th scope="col" class="zahl">Vorsteuer</th></tr></thead>
+<tbody>{{range .Reisen}}<tr><th scope="row">{{.Inhaber.Name}}</th><td><a href="/reisen/{{.Nummer}}">{{.Nummer}}</a> {{.Ziel}}</td>{{with .Steuer.Summe}}<td class="zahl">{{.Betrag}}</td><td class="zahl">{{.Frei}}</td><td class="zahl">{{.Pflichtig}}</td><td class="zahl">{{.Vorsteuer}}</td>{{end}}</tr>
+{{end}}</tbody></table></div></section>
+{{else}}<section class="karte"><p>In diesem Monat endet keine geprüfte Reise.</p></section>{{end}}
+{{end}}

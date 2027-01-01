@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package anmeldung stellt fest, wer die Anwendung benutzt, und verwaltet
 // die Sitzungen. Woher die Person kommt (LDAP, später OIDC), ist gekapselt:
 // Jeder Weg liefert eine Person und ruft Starte auf.

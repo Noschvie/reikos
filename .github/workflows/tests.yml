@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2027 Noschvie
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 name: Tests
 on:
   pull_request:
@@ -23,6 +26,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)"
+      - name: Lizenzangabe in jeder Quelldatei
+        run: |
+          fehlt=$(git grep -L 'SPDX-License-Identifier: AGPL-3.0-or-later' -- '*.go' '*.js' '*.css' '*.sql' '*.html' '*.svg' '*.yml' Dockerfile) || [ $? = 1 ] # 1 heißt: keine gefunden
+          test -z "$fehlt" || { echo "Ohne SPDX-Angabe: $fehlt"; exit 1; }
       - run: go vet ./...
       - run: go test -race ./...
 

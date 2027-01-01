@@ -1,8 +1,15 @@
 {
   "quellen": {
     "EStG": {"titel": "§ 26 Z 4 Einkommensteuergesetz 1988", "url": "https://ris.bka.gv.at/Dokumente/Bundesnormen/NOR40279890/NOR40279890.html", "abgerufen": "2027-01-01"},
-    "RGV": {"titel": "Reisezulagen für Dienstverrichtungen im Ausland, BGBl. II Nr. 434/2001, zuletzt geändert durch BGBl. I Nr. 143/2024", "url": "https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=20001671", "abgerufen": "2027-01-01"}
+    "RGV": {"titel": "Reisezulagen für Dienstverrichtungen im Ausland, BGBl. II Nr. 434/2001, zuletzt geändert durch BGBl. I Nr. 143/2024", "url": "https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=20001671", "abgerufen": "2027-01-01"},
+    "UStG": {"titel": "§ 10 Umsatzsteuergesetz 1994, zuletzt geändert durch BGBl. I Nr. 37/2026", "url": "https://www.jusline.at/gesetz/ustg/paragraf/10", "abgerufen": "2027-01-01"}
   },
+  "umsatzsteuer": [
+    {"promille": 200, "ab": "2025-01-01", "quelle": "UStG"},
+    {"promille": 130, "ab": "2025-01-01", "quelle": "UStG"},
+    {"promille": 100, "ab": "2025-01-01", "quelle": "UStG"},
+    {"promille": 49, "ab": "2026-07-01", "quelle": "UStG"}
+  ],
   "km_pkw": [{"ab": "2025-01-01", "cent": 50}],
   "laender": [
     {"schluessel": "AT", "name": "Österreich", "region": "Inland", "saetze": [{"ab": "2025-01-01", "tag": 3000, "nacht": 1700, "quelle": "EStG"}]},

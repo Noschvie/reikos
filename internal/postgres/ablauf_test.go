@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package postgres_test
 
 import (
@@ -21,7 +24,7 @@ import (
 )
 
 func taxi(betrag regeln.Cent) reise.Beleg {
-	return reise.Beleg{Art: reise.ArtTaxi, Name: "Taxi", Betrag: betrag, Steuer: 10}
+	return reise.Beleg{Art: reise.ArtTaxi, Name: "Taxi", Datum: "2027-01-18", Positionen: position(betrag, 100)}
 }
 
 // bis bringt eine neue Reise von rene in den gewünschten Stand, ab Genehmigt

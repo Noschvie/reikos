@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package regeln berechnet Taggeld, Nächtigungsgeld und Kilometergeld.
 // Es kennt weder Datenbank noch Oberfläche.
 package regeln
@@ -104,7 +107,8 @@ type Teil struct {
 // Dauer liefert die Minuten des Aufenthalts.
 func (t Teil) Dauer() int { return t.BisMin - t.VonMin }
 
-// Anteil ist das Taggeld für ein Land.
+// Anteil ist das Taggeld für ein Land. Satz und Betrag sind, was der
+// Dienstgeber zahlt.
 type Anteil struct {
 	Land      string
 	Name      string
@@ -112,6 +116,7 @@ type Anteil struct {
 	Satz      Cent // voller Tagessatz
 	Abzug     Cent // für gestellte Essen
 	Betrag    Cent // nach Abzug
+	Pflichtig Cent `json:",omitempty"` // Teil des Betrags über der steuerfreien Grenze
 }
 
 // Tag ist ein Kalendertag der Reise. Bei der 24-Stunden-Methode bleiben
@@ -143,6 +148,8 @@ type Nacht struct {
 	Land  string
 	Name  string
 	Satz  Cent
+	// Pflichtig ist der Teil des Satzes über der steuerfreien Grenze.
+	Pflichtig Cent `json:",omitempty"`
 }
 
 // Ergebnis ist die Berechnung einer ganzen Reise. Es wird mit der Reise
@@ -160,6 +167,9 @@ type Ergebnis struct {
 	Naechtigung Cent
 	Fahrt       Cent
 	Hinweise    []string
+	// VorsteuerSatz ist der Umsatzsteuersatz in Promille, der aus Taggeld und
+	// Nächtigungsgeld herausgerechnet wird. 0 heißt: wird nicht abgezogen.
+	VorsteuerSatz int `json:",omitempty"`
 }
 
 // Pauschalen ist die Summe aller Beträge, die keinen Beleg brauchen.
@@ -172,6 +182,9 @@ type Regelwerk interface {
 	Berechne(Anfrage) (Ergebnis, error)
 	// Laender nennt alle Länder mit Sätzen, das Inland zuerst.
 	Laender() []Land
+	// Steuersaetze nennt die Umsatzsteuersätze in Promille, die an einem Tag
+	// ("2027-01-18") gelten, mit 0 beginnend.
+	Steuersaetze(tag string) []int
 }
 
 // Eingabefehler ist ein Fehler, den die reisende Person selbst beheben kann.

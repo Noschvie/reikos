@@ -1,10 +1,11 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package web
 
 import (
 	"fmt"
 	"html/template"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata" // das Docker-Image enthält keine Zeitzonen
@@ -37,7 +38,8 @@ var (
 		"zeitpunkt": func(t time.Time) string { return t.In(wien).Format("2.1.2006, 15:04") },
 		"schritte":  benenne, "kuerzel": kuerzel,
 		"plan": plan, "kurzzeit": format("2.1., 15:04"),
-		"stand": func(s reise.Stand) string { return staende[s] },
+		"prozent": reise.Prozent,
+		"stand":   func(s reise.Stand) string { return staende[s] },
 	}
 )
 
@@ -82,30 +84,6 @@ func zeitraum(von, bis time.Time) string {
 	return fmt.Sprintf("%d. bis %s", von.Day(), ende)
 }
 
-// Erlaubt: 18,4  18.40  1234,50  1.234  1.234,50. Ein Punkt vor genau drei
-// Ziffern trennt Tausender, sonst Cent.
-var (
-	mitTausendern       = regexp.MustCompile(`^([1-9]\d{0,2}(?:\.\d{3})+)(?:,(\d{1,2}))?$`)
-	ohneTausender       = regexp.MustCompile(`^(\d{1,6})(?:[,.](\d{1,2}))?$`)
-	errBetrag     error = regeln.Eingabefehler{Text: "Bitte einen gültigen Betrag angeben, z. B. 18,40."}
-)
-
-func liesBetrag(s string) (regeln.Cent, error) {
-	s = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "€"))
-	t := mitTausendern.FindStringSubmatch(s)
-	if t == nil {
-		t = ohneTausender.FindStringSubmatch(s)
-	}
-	if t == nil {
-		return 0, errBetrag
-	}
-	n, err := strconv.ParseInt(strings.ReplaceAll(t[1], ".", "")+(t[2] + "00")[:2], 10, 64)
-	if err != nil || n > 99_999_999 {
-		return 0, errBetrag
-	}
-	return regeln.Cent(n), nil
-}
-
 type zeile struct {
 	reise.Eintrag
 	Name string
@@ -119,6 +97,9 @@ func benenne(verlauf []reise.Eintrag) []zeile {
 		z := zeile{e, schritte[e.Nach]}
 		if e.Nach == reise.Genehmigt && i > 0 && verlauf[i-1].Nach == reise.Eingereicht {
 			z.Name = "Zurückgegeben"
+		}
+		if i > 0 && verlauf[i-1].Nach == e.Nach {
+			z.Name = "Steuerliche Angaben"
 		}
 		l = append(l, z)
 	}

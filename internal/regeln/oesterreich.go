@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 package regeln
 
 import (
@@ -33,6 +36,13 @@ type satz struct {
 	Quelle string `json:"quelle"`
 }
 
+type ustSatz struct {
+	Ab       string `json:"ab"`
+	Bis      string `json:"bis"` // letzter Tag, leer = gilt weiter
+	Promille int    `json:"promille"`
+	Quelle   string `json:"quelle"`
+}
+
 type quelle struct {
 	Titel     string `json:"titel"`
 	URL       string `json:"url"`
@@ -49,10 +59,12 @@ type landsaetze struct {
 // jeweiligen Stelle als Annahme gekennzeichnet.
 type Oesterreich struct {
 	methode Methode
+	zahlung Zahlung
 	daten   struct {
 		Quellen map[string]quelle `json:"quellen"`
 		Laender []landsaetze      `json:"laender"`
 		KMPkw   []satz            `json:"km_pkw"`
+		USt     []ustSatz         `json:"umsatzsteuer"`
 	}
 	index map[string]landsaetze
 }
@@ -154,6 +166,9 @@ func zwoelftel(minuten int) int {
 // Berechne erfüllt Regelwerk.
 func (o *Oesterreich) Berechne(a Anfrage) (Ergebnis, error) {
 	e := Ergebnis{Methode: o.methode}
+	if o.zahlung.Vorsteuer {
+		e.VorsteuerSatz = vorsteuerPauschal
+	}
 	if a.Von.IsZero() || a.Bis.IsZero() {
 		return e, Eingabefehler{"Bitte Datum und Uhrzeit für Abfahrt und Rückkehr angeben."}
 	}
@@ -350,22 +365,35 @@ func (r *rechnung) anteile(l []stueck, z int, gestellt []essen) []Anteil {
 			continue
 		}
 		s := r.satz(laender[i], l[0].von/tagMin)
-		r.tagsaetze = append(r.tagsaetze, s.Tag)
-		x := Anteil{Land: laender[i], Name: r.o.index[laender[i]].Name, Zwoelftel: zw, Satz: s.Tag}
-		voll := runde(int64(s.Tag)*int64(zw), 12)
-		x.Betrag = voll
-		if inland {
-			// Rz 724: je Essen die Hälfte des vollen Tagessatzes, nie unter
-			// null. Dass das auch für angebrochene Tage gilt, ist eine Annahme.
-			x.Betrag = max(0, voll-Cent(n)*runde(int64(s.Tag), 2))
-		} else if n >= 2 {
-			// Rz 729: Ein Essen kürzt nicht, bei zweien bleibt ein Drittel.
-			x.Betrag = runde(int64(s.Tag)*int64(zw), 36)
+		x := Anteil{Land: laender[i], Name: r.o.index[laender[i]].Name, Zwoelftel: zw, Satz: r.o.zahlung.tagsatz(s.Tag, inland)}
+		r.tagsaetze = append(r.tagsaetze, x.Satz)
+		gekuerzt := n
+		if r.o.zahlung.EssenUngekuerzt {
+			gekuerzt = 0
 		}
-		x.Abzug = voll - x.Betrag
+		x.Betrag = taggeld(x.Satz, zw, gekuerzt, inland)
+		x.Abzug = taggeld(x.Satz, zw, 0, inland) - x.Betrag
+		// Was über dem steuerfreien Betrag liegt, ist Arbeitslohn (Rz 722).
+		// Verglichen wird je Tag oder Zeitraum und je Land.
+		x.Pflichtig = max(0, x.Betrag-taggeld(s.Tag, zw, n, inland))
 		erg = append(erg, x)
 	}
 	return erg
+}
+
+// taggeld rechnet z Zwölftel eines Tagessatzes abzüglich gestellter Essen.
+func taggeld(satz Cent, z, essen int, inland bool) Cent {
+	voll := runde(int64(satz)*int64(z), 12)
+	switch {
+	case inland:
+		// Rz 724: je Essen die Hälfte des vollen Tagessatzes, nie unter null.
+		// Dass das auch für angebrochene Tage gilt, ist eine Annahme.
+		return max(0, voll-Cent(essen)*runde(int64(satz), 2))
+	case essen >= 2:
+		// Rz 729: Ein Essen kürzt nicht, bei zweien bleibt ein Drittel.
+		return runde(int64(satz)*int64(z), 36)
+	}
+	return voll
 }
 
 // verteile teilt z im Verhältnis der Minuten auf, ganze Zwölftel, größter
@@ -403,11 +431,12 @@ func (r *rechnung) nacht(e *Ergebnis, l []stueck, i int, art Naechtigung) {
 		}
 	}
 	s := r.satz(land, i)
-	r.nachtsaetze = append(r.nachtsaetze, s.Nacht)
+	zahlt := r.o.zahlung.nachtsatz(s.Nacht, land == Inland)
+	r.nachtsaetze = append(r.nachtsaetze, zahlt)
 	e.Naechte++
-	e.Nachtliste = append(e.Nachtliste, Nacht{e.Tage[i].Datum, land, r.o.index[land].Name, s.Nacht})
+	e.Nachtliste = append(e.Nachtliste, Nacht{e.Tage[i].Datum, land, r.o.index[land].Name, zahlt, max(0, zahlt-s.Nacht)})
 	if art == Pauschale {
-		e.Naechtigung += s.Nacht
+		e.Naechtigung += zahlt
 	}
 }
 
