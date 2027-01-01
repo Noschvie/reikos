@@ -64,7 +64,10 @@ docker compose up -d
 5. **`abrechner`:** Reise öffnen. Oben stehen die Bemerkung und was **seit der Genehmigung geändert** wurde. Selbst eine Bemerkung schreiben, **Zurückgeben**.
 6. **`reisender`:** Die Bemerkung steht oben. Beleg ändern, noch einmal einreichen. Die Änderung am Beleg steht im Verlauf.
 7. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
-8. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
+8. **`abrechner`:** **Prüfung wieder öffnen**, Grund eintragen, danach **Zurückgeben**.
+9. **`reisender`:** Betrag des Belegs ändern, einreichen.
+10. **`abrechner`:** Oben steht, was **seit der letzten Prüfung geändert** wurde. **Prüfung abschließen**. Im Verlauf stehen alte und neue Erstattung.
+11. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
 
 ### Übersicht für Abrechner
 
@@ -126,7 +129,7 @@ Wer am Zug ist, bekommt eine E-Mail. Die Adresse kommt aus dem Verzeichnis (Attr
 | Anlass | An |
 |---|---|
 | Antrag gesendet oder erneut gesendet, Abrechnung eingereicht | Abrechner, außer der eigenen Reise. Mit `EMAIL_ABRECHNUNG` nur an dieses Postfach |
-| Genehmigt, abgelehnt, zurückgegeben, geprüft | Reisende Person |
+| Genehmigt, abgelehnt, zurückgegeben, geprüft, wieder geöffnet | Reisende Person |
 | Reise nach EU, EWR, Schweiz oder Vereinigtes Königreich genehmigt | `EMAIL_A1`, mit allen Angaben für die A1-Bescheinigung |
 | Bei so einer Reise ändern sich vor ihrem Ende Tage oder Orte, oder sie wird storniert | `EMAIL_A1` |
 
@@ -168,6 +171,8 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem Antrag gespeichert: Neue Sätze ändern bestehende Reisen nicht.
 
 Nach der Genehmigung trägt die reisende Person ein, wie die Reise tatsächlich verlaufen ist. Nur dabei wird neu gerechnet, mit den Einstellungen von diesem Tag. Ziel, Zweck und Projekt bleiben wie genehmigt. Der Verlauf hält zu jeder Änderung Person, Zeit, alten und neuen Wert fest, bei Belegen ab dem ersten Einreichen. Ab dem Einreichen stehen die Beträge fest.
+
+Stellt sich nach der Prüfung ein Fehler heraus, öffnet ein Abrechner sie mit Begründung wieder, nie die eigene. Die Abrechnung ist dann wieder in Prüfung und lässt sich auch zurückgeben. Der Verlauf hält die bisher geprüfte und die neue Erstattung fest. Die Auswertung eines schon abgerechneten Monats kann sich dadurch ändern. Ausbezahlte Reisen lassen sich nicht wieder öffnen.
 
 ## Was gerechnet wird
 

@@ -100,6 +100,9 @@ func benenne(verlauf []trip.Eintrag) []zeile {
 		if e.Nach == trip.Genehmigt && i > 0 && verlauf[i-1].Nach == trip.Eingereicht {
 			z.Name = "Zurückgegeben"
 		}
+		if e.Nach == trip.Eingereicht && i > 0 && verlauf[i-1].Nach == trip.Geprueft {
+			z.Name = "Wieder geöffnet"
+		}
 		if e.Nach == trip.Beantragt && i > 0 {
 			z.Name = "Erneut beantragt"
 		}

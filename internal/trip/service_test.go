@@ -285,10 +285,11 @@ func TestEntscheidungen(t *testing.T) {
 		von, nach  trip.Stand
 		begruenden bool
 	}{
-		trip.Genehmigen:   {trip.Beantragt, trip.Genehmigt, false},
-		trip.Ablehnen:     {trip.Beantragt, trip.Abgelehnt, true},
-		trip.Zurueckgeben: {trip.Eingereicht, trip.Genehmigt, true},
-		trip.Abschliessen: {trip.Eingereicht, trip.Geprueft, false},
+		trip.Genehmigen:    {trip.Beantragt, trip.Genehmigt, false},
+		trip.Ablehnen:      {trip.Beantragt, trip.Abgelehnt, true},
+		trip.Zurueckgeben:  {trip.Eingereicht, trip.Genehmigt, true},
+		trip.Abschliessen:  {trip.Eingereicht, trip.Geprueft, false},
+		trip.Wiederoeffnen: {trip.Geprueft, trip.Eingereicht, true},
 	} {
 		m.gewechselt = nil
 		err := d.Entscheide(context.Background(), anna, "x", e, 4, " \n ")
@@ -297,6 +298,9 @@ func TestEntscheidungen(t *testing.T) {
 		}
 		m.gewechselt = nil
 		soll := []trip.Wechsel{{Von: f.von, Nach: f.nach, Version: 4, Person: anna.ID, Bemerkung: "weil"}}
+		if e == trip.Wiederoeffnen {
+			soll[0].Aenderungen = []trip.Aenderung{{Feld: "Geprüfte Erstattung", Alt: "0,00 €", Neu: "offen"}}
+		}
 		if err := d.Entscheide(context.Background(), anna, "x", e, 4, " weil "); err != nil || !reflect.DeepEqual(m.gewechselt, soll) {
 			t.Errorf("%s: %+v %v", e, m.gewechselt, err)
 		}

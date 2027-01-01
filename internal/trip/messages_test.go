@@ -67,6 +67,7 @@ func TestWerBekommtEmail(t *testing.T) {
 		{"ablehnen", trip.Beantragt, entscheide(trip.Ablehnen), []string{"rene@example.com"}, "Reise abgelehnt"},
 		{"zurückgeben", trip.Eingereicht, entscheide(trip.Zurueckgeben), []string{"rene@example.com"}, "Abrechnung zurückgegeben"},
 		{"abschließen", trip.Eingereicht, entscheide(trip.Abschliessen), []string{"rene@example.com"}, "Abrechnung geprüft"},
+		{"wieder öffnen", trip.Geprueft, entscheide(trip.Wiederoeffnen), []string{"rene@example.com"}, "Abrechnung wieder geöffnet"},
 		{"einreichen", trip.Genehmigt, func() error { return d.ReicheEin(ctx, rene, "R-1", 1, "weil") }, []string{"anna@example.com", "otto@example.com"}, "Abrechnung zu prüfen"},
 		{"zurückziehen", trip.Beantragt, func() error { return d.ZieheZurueck(ctx, rene, "R-1", 1, "weil") }, nil, ""},
 		{"stornieren", trip.Genehmigt, func() error { return d.Storniere(ctx, rene, "R-1", 1, "weil") }, []string{"a1@example.com"}, "A1-Bescheinigung nicht mehr nötig"},

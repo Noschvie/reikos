@@ -1,7 +1,7 @@
 {{/* SPDX-FileCopyrightText: 2027 Noschvie
      SPDX-License-Identifier: AGPL-3.0-or-later */}}
 {{define "inhalt"}}
-<div class="titel"><div><h1>Auswertung {{.Name}}</h1><p class="klein">Geprüfte und ausbezahlte Reisen, die in diesem Monat enden, auch die eigenen.</p></div>
+<div class="titel"><div><h1>Auswertung {{.Name}}</h1><p class="klein">Geprüfte und ausbezahlte Reisen, die in diesem Monat enden, auch die eigenen. Wieder geöffnete fehlen, bis sie erneut geprüft sind.</p></div>
 <form class="zeile" method="get" action="/auswertung"><a class="knopf" href="?monat={{.Vorher}}">Voriger Monat</a><a class="knopf" href="?monat={{.Nachher}}">Nächster Monat</a></form></div>
 {{if .Reisen}}
 <section class="karte"><h2>Summen</h2>{{template "steuertabelle" .Steuer}}</section>

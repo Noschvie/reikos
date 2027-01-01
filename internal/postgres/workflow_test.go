@@ -88,6 +88,7 @@ func TestJederSchrittInJedemStand(t *testing.T) {
 		{"ablehnen", trip.Beantragt, trip.Abgelehnt, entscheide(trip.Ablehnen)},
 		{"zurückgeben", trip.Eingereicht, trip.Genehmigt, entscheide(trip.Zurueckgeben)},
 		{"abschließen", trip.Eingereicht, trip.Geprueft, entscheide(trip.Abschliessen)},
+		{"wieder öffnen", trip.Geprueft, trip.Eingereicht, entscheide(trip.Wiederoeffnen)},
 		{"einreichen", trip.Genehmigt, trip.Eingereicht, func(nr string, _ int64, v int) error { return d.ReicheEin(ctx, rene, nr, v, "") }},
 		{"zurückziehen", trip.Beantragt, trip.Zurueckgezogen, func(nr string, _ int64, v int) error { return d.ZieheZurueck(ctx, rene, nr, v, "") }},
 		{"stornieren", trip.Genehmigt, trip.Storniert, func(nr string, id int64, v int) error {
