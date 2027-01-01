@@ -68,6 +68,7 @@ func (r Rolle) Gueltig() bool { return r == Reisender || r == Abrechner }
 type Benutzer struct {
 	ID    int64
 	Name  string
+	Email string // leer = keine bekannt
 	Rolle Rolle
 }
 
@@ -294,7 +295,8 @@ type Wechsel struct {
 	Person    int64
 	Bemerkung string
 	// OhneBelege verlangt, dass es zur Reise keine Belege gibt.
-	OhneBelege bool
+	OhneBelege  bool
+	Nachrichten []Nachricht
 }
 
 // Speicher legt Reisen ab. Rechte prüft der Dienst, nicht der Speicher.
@@ -308,8 +310,12 @@ type Speicher interface {
 	Beginne(ctx context.Context) (map[string]Beginn, error)
 	// Anlegen speichert r für r.Inhaber und beginnt den Verlauf. Ist r.Nummer
 	// leer, vergibt es die nächste freie Nummer im Jahr des Reisebeginns.
-	Anlegen(ctx context.Context, r Reise) (nummer string, err error)
+	// melde verfasst die E-Mails dazu, sobald die Nummer feststeht, oder ist nil.
+	Anlegen(ctx context.Context, r Reise, melde func(nummer string) []Nachricht) (nummer string, err error)
 	Wechsle(ctx context.Context, nummer string, w Wechsel) error
+
+	// Abrechner liefert alle mit dieser Rolle, die E-Mails bekommen sollen.
+	Abrechner(ctx context.Context) ([]Benutzer, error)
 
 	// SteuerSpeichern hält steuerliche Angaben fest, wenn Stand und Version
 	// noch stimmen, und vermerkt das im Verlauf.

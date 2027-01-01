@@ -119,6 +119,30 @@ Die Rolle kommt aus den LDAP-Gruppen (`LDAP_GRUPPE_REISENDE`, `LDAP_GRUPPE_ABREC
 
 Für ein anderes Verzeichnis die Werte `LDAP_…` in der `compose.yml` anpassen und `ldaps://` verwenden. Läuft reikos hinter HTTPS, zusätzlich `HTTPS: ja` setzen, dann überträgt der Browser das Sitzungscookie nur verschlüsselt. Ein weiterer Weg wie OIDC schließt in `internal/auth` an `Starte` an.
 
+## E-Mails
+
+Wer am Zug ist, bekommt eine E-Mail. Die Adresse kommt aus dem Verzeichnis (Attribut `mail`) und wird bei jeder Anmeldung neu gelesen.
+
+| Anlass | An |
+|---|---|
+| Antrag gesendet oder erneut gesendet, Abrechnung eingereicht | Abrechner, außer der eigenen Reise. Mit `EMAIL_ABRECHNUNG` nur an dieses Postfach |
+| Genehmigt, abgelehnt, zurückgegeben, geprüft | Reisende Person |
+| Reise nach EU, EWR, Schweiz oder Vereinigtes Königreich genehmigt | `EMAIL_A1`, mit allen Angaben für die A1-Bescheinigung |
+| Bei so einer Reise ändern sich vor ihrem Ende Tage oder Orte, oder sie wird storniert | `EMAIL_A1` |
+
+**In der Testinstanz geht nichts hinaus.** Alle E-Mails landen im Testpostfach unter `http://<server>:8025`, Benutzer `test`, Passwort aus `TEST_PASSWORD`. Ein Neustart leert es. Für einen echten Mailserver die Zeilen `SMTP_…`, `EMAIL_…` und `BASIS_URL` in der `.env` ausfüllen.
+
+- Wer sich noch nie oder seit mehr als 90 Tagen nicht angemeldet hat, bekommt als Abrechner keine E-Mails. Ein gemeinsames Postfach vermeidet das.
+- Antwortet der Mailserver nicht, versucht es reikos rund drei Tage lang immer wieder. Was danach liegt oder endgültig abgelehnt wurde, zeigt `docker compose exec db psql -U reikos -c "SELECT an, betreff, fehler FROM emails WHERE naechster IS NULL"`. Jeder Fehlversuch steht auch in `docker compose logs reikos`.
+- Nach dem Versand löscht reikos die E-Mail aus der Datenbank.
+
+### E-Mails testen
+
+1. **`reisender`** und **`abrechner`** melden sich einmal an, damit ihre Adressen bekannt sind.
+2. **`reisender`:** eine Reise nach München senden. Im Testpostfach erscheint binnen Sekunden „Reise zu genehmigen“ an `abrechner@example.com`.
+3. **`abrechner`:** genehmigen. Es kommen „Reise genehmigt“ an `reisender@example.com` und „A1-Bescheinigung nötig“ an `a1@example.com`.
+4. **`reisender`:** Rückkehr und Einreise um einen Tag verschieben. Es kommt „A1-Bescheinigung: Angaben geändert“, sofern die Reise noch nicht vorbei ist.
+
 ## Entwickeln
 
 Nötig ist Go 1.27. Die Tests brauchen ein PostgreSQL und legen darin eigene Schemas an:
@@ -136,6 +160,7 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 | `internal/rules` | Taggeld, Nächtigungsgeld, Kilometergeld, Fristen, Umsatzsteuer. Sätze mit Gültigkeitsdatum in `rates.json` |
 | `internal/trip` | Ablauf, Rechte und Prüfungen, Schnittstelle `Speicher` |
 | `internal/auth` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
+| `internal/mail` | Versand des Postausgangs über SMTP |
 | `internal/postgres` | Speicherung. Migrationen in `migrations/`, sie laufen beim Start |
 | `internal/web` | Oberfläche (HTML vom Server, wenig JavaScript ohne Framework) |
 | `internal/sample` | Erfundene Reisen und Belege |
@@ -231,11 +256,11 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Ob ein Beleg alle Merkmale einer Rechnung hat, prüft das Programm nicht. Die Vorsteuer aus Belegen ist daher vorläufig.
 - Belege in Fremdwährung müssen von Hand in Euro umgerechnet werden.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
-- Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
+- Die A1-Bescheinigung beantragt reikos nicht selbst, es meldet nur die Angaben dafür. Für Länder außerhalb von EU, EWR, Schweiz und Vereinigtem Königreich meldet es nichts, dort können andere Bescheinigungen nötig sein.
 - Nach der Genehmigung braucht es für ein anderes Ziel einen neuen Antrag. Eine Reise mit Belegen lässt sich nicht stornieren, für Stornokosten einer entfallenen Reise gibt es noch keinen Ablauf. Buchen, Auszahlen, Export und Vorschüsse fehlen.
 - Drei Projekte und die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
-- Keine Verwaltung, keine Vertretung, keine Benachrichtigung per E-Mail.
+- Keine Verwaltung, keine Vertretung.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.
 
 ## Fremde Bestandteile

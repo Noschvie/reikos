@@ -259,11 +259,11 @@ func TestNummernkreise(t *testing.T) {
 	r, err := d.Reise(ctx, rene, "R-2027-002")
 	muss(t, err)
 	r.Nummer = "R-2027-999"
-	_, err = db.Anlegen(ctx, r)
+	_, err = db.Anlegen(ctx, r, nil)
 	muss(t, err)
 	neu(silvester, "R-2027-1000")
 	neu(silvester, "R-2027-1001")
-	if _, err = db.Anlegen(ctx, r); err == nil {
+	if _, err = db.Anlegen(ctx, r, nil); err == nil {
 		t.Error("dieselbe Nummer zweimal vergeben")
 	}
 }

@@ -35,3 +35,36 @@ func TestLDAPAusUmgebung(t *testing.T) {
 		t.Error("Filter ohne Platzhalter angenommen")
 	}
 }
+
+func TestMailAusUmgebung(t *testing.T) {
+	for _, f := range []struct {
+		name   string
+		werte  map[string]string
+		fehler string // genannte Einstellung, leer = angenommen
+		port   int
+	}{
+		{"ohne Server", nil, "", 0},
+		{"Vorgaben", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "reikos <reikos@example.com>", "BASIS_URL": "https://r.example.com/"}, "", 587},
+		{"ohne Verschlüsselung", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "r@example.com", "SMTP_TLS": "nein", "SMTP_PORT": "1025"}, "", 1025},
+		{"ohne Absender", map[string]string{"SMTP_HOST": "mail"}, "SMTP_ABSENDER", 0},
+		{"A1 falsch", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "r@example.com", "EMAIL_A1": "personal"}, "EMAIL_A1", 0},
+		{"TLS falsch", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "r@example.com", "SMTP_TLS": "ja"}, "SMTP_TLS", 0},
+		{"Port falsch", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "r@example.com", "SMTP_PORT": "70000"}, "SMTP_PORT", 0},
+		{"URL falsch", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "r@example.com", "BASIS_URL": "r.example.com"}, "BASIS_URL", 0},
+		{"Passwort im Klartext", map[string]string{"SMTP_HOST": "mail", "SMTP_ABSENDER": "r@example.com", "SMTP_TLS": "nein", "SMTP_BENUTZER": "r"}, "SMTP_BENUTZER", 0},
+	} {
+		for _, n := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_TLS", "SMTP_BENUTZER", "SMTP_PASSWORT", "SMTP_ABSENDER", "EMAIL_ABRECHNUNG", "EMAIL_A1", "BASIS_URL"} {
+			t.Setenv(n, f.werte[n])
+		}
+		s, m, an, err := mailAusUmgebung()
+		if f.fehler != "" {
+			if err == nil || !strings.HasPrefix(err.Error(), f.fehler) {
+				t.Errorf("%s: %v", f.name, err)
+			}
+			continue
+		}
+		if err != nil || an != (f.werte != nil) || s.Port != f.port || strings.HasSuffix(m.Adresse, "/") {
+			t.Errorf("%s: %+v %+v %v %v", f.name, s, m, an, err)
+		}
+	}
+}

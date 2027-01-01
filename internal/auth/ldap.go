@@ -27,6 +27,7 @@ type LDAP struct {
 	Passwort string
 	Basis    string // Suchbasis der Benutzer
 	Filter   string // mit %s für den Benutzernamen
+	Email    string // Attribut mit der E-Mail-Adresse
 	Kennung  string // Attribut mit der unveränderlichen Kennung
 
 	GruppeReisende  string // DN
@@ -53,7 +54,7 @@ func (l LDAP) Pruefe(ctx context.Context, benutzername, passwort string) (Person
 	// Zwei Treffer genügen, um Mehrdeutigkeit zu erkennen.
 	r, err := v.Search(ldap.NewSearchRequest(l.Basis, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, int(ldapFrist.Seconds()), false,
 		strings.ReplaceAll(l.Filter, "%s", ldap.EscapeFilter(benutzername)),
-		[]string{l.Kennung, "memberOf", "givenName", "sn", "cn"}, nil))
+		[]string{l.Kennung, l.Email, "memberOf", "givenName", "sn", "cn"}, nil))
 	if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
 		return Person{}, ErrFalsch
 	}
@@ -79,6 +80,7 @@ func (l LDAP) Pruefe(ctx context.Context, benutzername, passwort string) (Person
 		Anbieter: "ldap",
 		Kennung:  e.GetEqualFoldAttributeValue(l.Kennung),
 		Name:     cmp.Or(strings.TrimSpace(e.GetEqualFoldAttributeValue("givenName")+" "+e.GetEqualFoldAttributeValue("sn")), e.GetEqualFoldAttributeValue("cn"), benutzername),
+		Email:    strings.TrimSpace(e.GetEqualFoldAttributeValue(l.Email)),
 		Rolle:    l.rolle(e.GetEqualFoldAttributeValues("memberOf")),
 	}
 	if p.Kennung == "" {

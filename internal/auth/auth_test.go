@@ -138,13 +138,13 @@ func TestLDAP(t *testing.T) {
 		t.Skip("TEST_LDAP_URL ist nicht gesetzt")
 	}
 	const basis = "dc=example,dc=com"
-	l := auth.LDAP{URL: adresse, DN: "uid=admin,ou=people," + basis, Passwort: passwort, Basis: "ou=people," + basis, Filter: "(uid=%s)", Kennung: "entryUUID",
+	l := auth.LDAP{URL: adresse, DN: "uid=admin,ou=people," + basis, Passwort: passwort, Basis: "ou=people," + basis, Filter: "(uid=%s)", Kennung: "entryUUID", Email: "mail",
 		GruppeReisende: "cn=reikos-reisende,ou=groups," + basis, GruppeAbrechner: "CN=reikos-abrechner,OU=groups," + basis}
 	ctx := context.Background()
 	kennungen := map[string]bool{}
-	for name, soll := range map[string]auth.Person{"reisender": {Name: "Rene Reisender", Rolle: trip.Reisender}, "abrechner": {Name: "Anna Abrechner", Rolle: trip.Abrechner}} {
+	for name, soll := range map[string]auth.Person{"reisender": {Name: "Rene Reisender", Email: "reisender@example.com", Rolle: trip.Reisender}, "abrechner": {Name: "Anna Abrechner", Email: "abrechner@example.com", Rolle: trip.Abrechner}} {
 		p, err := l.Pruefe(ctx, name, passwort)
-		if err != nil || p.Name != soll.Name || p.Rolle != soll.Rolle || p.Kennung == "" || p.Kennung == name {
+		if err != nil || p.Name != soll.Name || p.Email != soll.Email || p.Rolle != soll.Rolle || p.Kennung == "" || p.Kennung == name {
 			t.Errorf("%s: %+v %v", name, p, err)
 		}
 		kennungen[p.Kennung] = true

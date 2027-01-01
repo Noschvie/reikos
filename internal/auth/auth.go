@@ -44,6 +44,7 @@ type Person struct {
 	// E-Mail-Adresse noch Name eignen sich dafür.
 	Kennung string
 	Name    string
+	Email   string // für Benachrichtigungen, leer = keine
 	Rolle   trip.Rolle
 }
 
@@ -56,7 +57,7 @@ type Pruefer interface {
 // Speicher hält Benutzer und Sitzungen. Von Sitzungen kennt er nur den
 // Hashwert, nicht den Schlüssel im Cookie.
 type Speicher interface {
-	// BenutzerSpeichern legt die Person an oder aktualisiert Name und Rolle.
+	// BenutzerSpeichern legt die Person an oder aktualisiert Name, E-Mail und Rolle.
 	BenutzerSpeichern(ctx context.Context, p Person) (trip.Benutzer, error)
 	SitzungAnlegen(ctx context.Context, schluessel [32]byte, benutzer int64, jetzt, ablauf time.Time) error
 	// Sitzung liefert ErrKeineSitzung, wenn es sie nicht gibt oder sie abgelaufen ist.

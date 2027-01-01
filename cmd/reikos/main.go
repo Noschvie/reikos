@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	netmail "net/mail"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Noschvie/reikos/internal/auth"
+	"github.com/Noschvie/reikos/internal/mail"
 	"github.com/Noschvie/reikos/internal/postgres"
 	"github.com/Noschvie/reikos/internal/rules"
 	"github.com/Noschvie/reikos/internal/sample"
@@ -74,6 +77,7 @@ func ldapAusUmgebung() (auth.LDAP, error) {
 		URL: lies("LDAP_URL"), DN: lies("LDAP_DN"), Passwort: lies("LDAP_PASSWORT"), Basis: lies("LDAP_BASIS"),
 		GruppeReisende: lies("LDAP_GRUPPE_REISENDE"), GruppeAbrechner: lies("LDAP_GRUPPE_ABRECHNER"),
 		Filter:  cmp.Or(os.Getenv("LDAP_FILTER"), "(uid=%s)"),
+		Email:   cmp.Or(os.Getenv("LDAP_EMAIL"), "mail"),
 		Kennung: cmp.Or(os.Getenv("LDAP_KENNUNG"), "entryUUID"),
 	}
 	if len(fehlt) > 0 {
@@ -120,6 +124,52 @@ func zahlungAusUmgebung() (z rules.Zahlung, err error) {
 	return z, err
 }
 
+// mailAusUmgebung liest den Zugang zum SMTP-Server und die Empfänger. Ohne
+// SMTP_HOST verschickt reikos nichts, dann ist an falsch.
+func mailAusUmgebung() (s mail.Server, m trip.Meldungen, an bool, err error) {
+	if s.Host = os.Getenv("SMTP_HOST"); s.Host == "" {
+		return s, m, false, nil
+	}
+	adresse := func(name string, pflicht bool) (a netmail.Address) {
+		w := os.Getenv(name)
+		if w == "" && !pflicht || err != nil {
+			return a
+		}
+		p, e := netmail.ParseAddress(w)
+		if e != nil {
+			err = fmt.Errorf("%s: %q ist keine E-Mail-Adresse", name, w)
+			return a
+		}
+		return *p
+	}
+	s.Absender = adresse("SMTP_ABSENDER", true)
+	m.Abrechnung, m.A1 = adresse("EMAIL_ABRECHNUNG", false).Address, adresse("EMAIL_A1", false).Address
+	if err != nil {
+		return s, m, false, err
+	}
+	s.Verschluesselung = mail.Verschluesselung(cmp.Or(os.Getenv("SMTP_TLS"), string(mail.StartTLS)))
+	port, ok := map[mail.Verschluesselung]int{mail.StartTLS: 587, mail.TLS: 465, mail.Keine: 25}[s.Verschluesselung]
+	if !ok {
+		return s, m, false, fmt.Errorf("SMTP_TLS: möglich sind starttls, tls und nein, nicht %q", s.Verschluesselung)
+	}
+	s.Port = port
+	if w := os.Getenv("SMTP_PORT"); w != "" {
+		if s.Port, err = strconv.Atoi(w); err != nil || s.Port < 1 || s.Port > 65535 {
+			return s, m, false, fmt.Errorf("SMTP_PORT: %q ist kein Port", w)
+		}
+	}
+	s.Benutzer, s.Passwort = os.Getenv("SMTP_BENUTZER"), os.Getenv("SMTP_PASSWORT")
+	if s.Benutzer != "" && s.Verschluesselung == mail.Keine {
+		return s, m, false, errors.New("SMTP_BENUTZER braucht SMTP_TLS, sonst ginge das Passwort unverschlüsselt übers Netz")
+	}
+	if m.Adresse = strings.TrimSuffix(os.Getenv("BASIS_URL"), "/"); m.Adresse != "" {
+		if u, e := url.Parse(m.Adresse); e != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+			return s, m, false, fmt.Errorf("BASIS_URL: %q ist keine Adresse wie https://reisen.example.com", m.Adresse)
+		}
+	}
+	return s, m, true, nil
+}
+
 func starte(adresse, datenbank string, beispiele bool) error {
 	ctx, stopp := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopp()
@@ -139,6 +189,10 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if werk, err = werk.Mit(zahlung); err != nil {
 		return err
 	}
+	post, meldungen, mitPost, err := mailAusUmgebung()
+	if err != nil {
+		return err
+	}
 	db, err := postgres.Oeffne(ctx, datenbank)
 	if err != nil {
 		return err
@@ -146,6 +200,16 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	defer db.Close()
 
 	dienst := trip.NeuerDienst(werk, db)
+	if mitPost {
+		dienst.Melde(meldungen)
+		fertig := make(chan struct{})
+		go func() {
+			defer close(fertig)
+			post.Laufe(ctx, db, 5*time.Second)
+		}()
+		defer func() { stopp(); <-fertig }() // vor db.Close
+		slog.Info("E-Mails eingeschaltet", "server", post.Host, "port", post.Port)
+	}
 	s := &web.Server{
 		Dienst: dienst, Anmeldung: auth.NeuerDienst(verzeichnis, db), Gesund: db.Ping,
 		SichereCookies: os.Getenv("HTTPS") == "ja",

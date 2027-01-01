@@ -18,12 +18,13 @@ import (
 // Dienst führt alle Schritte einer Reise aus. Er prüft Rechte und Eingaben,
 // deshalb führt jeder Zugriff auf gespeicherte Reisen hier vorbei.
 type Dienst struct {
-	regeln   rules.Regelwerk
-	speicher Speicher
+	regeln    rules.Regelwerk
+	speicher  Speicher
+	meldungen *Meldungen // nil = keine E-Mails
 }
 
 // NeuerDienst verbindet Regelwerk und Speicher.
-func NeuerDienst(r rules.Regelwerk, s Speicher) *Dienst { return &Dienst{r, s} }
+func NeuerDienst(r rules.Regelwerk, s Speicher) *Dienst { return &Dienst{regeln: r, speicher: s} }
 
 func fehler(text string) error { return rules.Eingabefehler{Text: text} }
 
@@ -98,7 +99,15 @@ func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, e
 	if err != nil {
 		return "", err
 	}
-	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
+	an, err := d.abrechner(ctx, b.ID)
+	if err != nil {
+		return "", err
+	}
+	r := Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e}
+	return d.speicher.Anlegen(ctx, r, func(nr string) []Nachricht {
+		r.Nummer = nr
+		return d.meldungAntrag(r, an)
+	})
 }
 
 // pruefeAntrag prüft alle Angaben eines Antrags und rechnet ihn durch.
@@ -232,7 +241,8 @@ const (
 // Entscheide führt eine Entscheidung aus. Ablehnen und Zurückgeben brauchen
 // eine Begründung.
 func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entscheidung, version int, bemerkung string) error {
-	if _, err := d.erlaubt(ctx, b, nr, DarfEntscheiden); err != nil {
+	r, err := d.erlaubt(ctx, b, nr, DarfEntscheiden)
+	if err != nil {
 		return err
 	}
 	w := Wechsel{Version: version, Person: b.ID, Bemerkung: strings.TrimSpace(bemerkung)}
@@ -251,7 +261,7 @@ func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entsch
 	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
 		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
 	}
-	return d.wechsle(ctx, nr, w)
+	return d.wechsle(ctx, r, w)
 }
 
 func pruefeBemerkung(s string) error {
@@ -267,19 +277,21 @@ func pruefeBemerkung(s string) error {
 // ReicheEin übergibt die Abrechnung zur Prüfung, auf Wunsch mit einer
 // Bemerkung. Danach sind Angaben und Belege gesperrt.
 func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int, bemerkung string) error {
-	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
+	r, err := d.erlaubt(ctx, b, nr, DarfBearbeiten)
+	if err != nil {
 		return err
 	}
-	return d.wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung})
+	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung})
 }
 
 // ZieheZurueck nimmt einen Antrag vor der Genehmigung zurück, auf Wunsch mit
 // einer Bemerkung. Er lässt sich später geändert neu senden.
 func (d *Dienst) ZieheZurueck(ctx context.Context, b Benutzer, nr string, version int, bemerkung string) error {
-	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
+	r, err := d.erlaubt(ctx, b, nr, DarfBearbeiten)
+	if err != nil {
 		return err
 	}
-	return d.wechsle(ctx, nr, Wechsel{Von: Beantragt, Nach: Zurueckgezogen, Version: version, Person: b.ID, Bemerkung: bemerkung})
+	return d.wechsle(ctx, r, Wechsel{Von: Beantragt, Nach: Zurueckgezogen, Version: version, Person: b.ID, Bemerkung: bemerkung})
 }
 
 // Storniere beendet eine genehmigte Reise, die nicht stattfindet. Mit Belegen
@@ -296,16 +308,19 @@ func (d *Dienst) Storniere(ctx context.Context, b Benutzer, nr string, version i
 	case strings.TrimSpace(grund) == "":
 		return fehler("Bitte angeben, warum die Reise entfällt.")
 	}
-	return d.wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Storniert, Version: version, Person: b.ID, Bemerkung: grund, OhneBelege: true})
+	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Storniert, Version: version, Person: b.ID, Bemerkung: grund, OhneBelege: true})
 }
 
-// wechsle prüft die Bemerkung und führt den Schritt aus.
-func (d *Dienst) wechsle(ctx context.Context, nr string, w Wechsel) error {
+// wechsle prüft die Bemerkung, verfasst die E-Mails und führt den Schritt aus.
+func (d *Dienst) wechsle(ctx context.Context, r Reise, w Wechsel) (err error) {
 	w.Bemerkung = strings.TrimSpace(w.Bemerkung)
 	if err := pruefeBemerkung(w.Bemerkung); err != nil {
 		return err
 	}
-	return d.speicher.Wechsle(ctx, nr, w)
+	if w.Nachrichten, err = d.meldungenZu(ctx, r, w); err != nil {
+		return err
+	}
+	return d.speicher.Wechsle(ctx, r.Nummer, w)
 }
 
 const maxPositionen = 6
