@@ -10,7 +10,8 @@ import (
 	"github.com/Noschvie/reikos/internal/regeln"
 )
 
-// Dienst führt alle Schritte einer Reise aus und prüft die Eingaben.
+// Dienst führt alle Schritte einer Reise aus. Er prüft Rechte und Eingaben,
+// deshalb führt jeder Zugriff auf gespeicherte Reisen hier vorbei.
 type Dienst struct {
 	regeln   regeln.Regelwerk
 	speicher Speicher
@@ -50,7 +51,7 @@ func (d *Dienst) Berechne(a Antrag) (regeln.Ergebnis, error) {
 
 // Beantrage prüft und speichert eine neue Reise. Die Berechnung wird mit
 // gespeichert und danach nicht mehr verändert.
-func (d *Dienst) Beantrage(ctx context.Context, a Antrag) (string, error) {
+func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, error) {
 	e, err := d.Berechne(a)
 	if err != nil {
 		return "", err
@@ -74,27 +75,114 @@ func (d *Dienst) Beantrage(ctx context.Context, a Antrag) (string, error) {
 		a.Kilometer = 0
 	}
 	a.Essen = nil // steht je Reisetag in der Berechnung
-	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Antrag: a, Berechnung: e})
+	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
 }
 
 func zuLang(s string) bool { return utf8.RuneCountInString(s) > 200 }
 
-// Reisen liefert alle Reisen, die neueste zuerst.
-func (d *Dienst) Reisen(ctx context.Context) ([]Reise, error) { return d.speicher.Reisen(ctx) }
-
-// Reise liefert eine Reise samt Belegen.
-func (d *Dienst) Reise(ctx context.Context, nr string) (Reise, error) {
-	return d.speicher.Reise(ctx, nr)
+// Eigene liefert die Reisen der Person, die neueste zuerst.
+func (d *Dienst) Eigene(ctx context.Context, b Benutzer) ([]Reise, error) {
+	l, err := d.speicher.Reisen(ctx)
+	return slices.DeleteFunc(l, func(r Reise) bool { return r.Inhaber.ID != b.ID }), err
 }
 
-// Genehmige gibt einen Antrag frei.
-func (d *Dienst) Genehmige(ctx context.Context, nr string) error {
-	return d.speicher.SetzeStand(ctx, nr, Beantragt, Genehmigt)
+// ZuBearbeiten liefert einem Abrechner die Reisen aller anderen. Was auf ihn
+// wartet, steht vorne.
+func (d *Dienst) ZuBearbeiten(ctx context.Context, b Benutzer) ([]Reise, error) {
+	if b.Rolle != Abrechner {
+		return nil, ErrVerboten
+	}
+	l, err := d.speicher.Reisen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l = slices.DeleteFunc(l, func(r Reise) bool { return r.Inhaber.ID == b.ID })
+	rang := func(r Reise) int {
+		if r.Stand == Beantragt || r.Stand == Eingereicht {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(l, func(x, y Reise) int { return rang(x) - rang(y) })
+	return l, nil
 }
 
-// ReicheEin schließt die Abrechnung für die reisende Person ab.
-func (d *Dienst) ReicheEin(ctx context.Context, nr string) error {
-	return d.speicher.SetzeStand(ctx, nr, Genehmigt, Eingereicht)
+// Reise liefert eine Reise samt Belegen und Verlauf. Fremde Reisen sehen nur
+// Abrechner. Alle anderen erfahren nicht einmal, dass es sie gibt.
+func (d *Dienst) Reise(ctx context.Context, b Benutzer, nr string) (Reise, error) {
+	r, err := d.speicher.Reise(ctx, nr)
+	if err == nil && r.Inhaber.ID != b.ID && b.Rolle != Abrechner {
+		err = ErrNichtGefunden
+	}
+	if err != nil {
+		return Reise{}, err
+	}
+	return r, nil
+}
+
+// DarfBearbeiten: Anträge ändern und Belege erfassen darf nur die reisende Person.
+func DarfBearbeiten(b Benutzer, r Reise) bool { return r.Inhaber.ID == b.ID }
+
+// DarfEntscheiden: Genehmigen und prüfen dürfen nur Abrechner, und nie die
+// eigene Reise (Vier-Augen-Prinzip).
+func DarfEntscheiden(b Benutzer, r Reise) bool {
+	return b.Rolle == Abrechner && r.Inhaber.ID != b.ID
+}
+
+// erlaubt liest die Reise und prüft ein Recht. Der Inhaber einer Reise ändert
+// sich nie, das Ergebnis bleibt daher bis zum Schreiben gültig.
+func (d *Dienst) erlaubt(ctx context.Context, b Benutzer, nr string, darf func(Benutzer, Reise) bool) error {
+	r, err := d.Reise(ctx, b, nr)
+	if err == nil && !darf(b, r) {
+		err = ErrVerboten
+	}
+	return err
+}
+
+// Entscheidung ist ein Schritt, den ein Abrechner auslöst.
+type Entscheidung string
+
+const (
+	Genehmigen   Entscheidung = "genehmigen"
+	Ablehnen     Entscheidung = "ablehnen"
+	Zurueckgeben Entscheidung = "zurueckgeben"
+	Abschliessen Entscheidung = "abschliessen"
+)
+
+// Entscheide führt eine Entscheidung aus. Ablehnen und Zurückgeben brauchen
+// eine Begründung.
+func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entscheidung, version int, bemerkung string) error {
+	if err := d.erlaubt(ctx, b, nr, DarfEntscheiden); err != nil {
+		return err
+	}
+	w := Wechsel{Version: version, Person: b.ID, Bemerkung: strings.TrimSpace(bemerkung)}
+	switch e {
+	case Genehmigen:
+		w.Von, w.Nach = Beantragt, Genehmigt
+	case Ablehnen:
+		w.Von, w.Nach = Beantragt, Abgelehnt
+	case Zurueckgeben:
+		w.Von, w.Nach = Eingereicht, Genehmigt
+	case Abschliessen:
+		w.Von, w.Nach = Eingereicht, Geprueft
+	default:
+		return ErrNichtGefunden
+	}
+	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
+		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
+	}
+	if utf8.RuneCountInString(w.Bemerkung) > 1000 {
+		return fehler("Die Bemerkung darf höchstens 1000 Zeichen haben.")
+	}
+	return d.speicher.Wechsle(ctx, nr, w)
+}
+
+// ReicheEin übergibt die Abrechnung zur Prüfung. Danach sind Belege gesperrt.
+func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int) error {
+	if err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
+		return err
+	}
+	return d.speicher.Wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID})
 }
 
 func pruefeBeleg(b *Beleg) error {
@@ -123,7 +211,10 @@ func pruefeBeleg(b *Beleg) error {
 
 // BelegHinzufuegen speichert einen Beleg. Der Dateityp wird am Inhalt
 // erkannt, nicht am Dateinamen.
-func (d *Dienst) BelegHinzufuegen(ctx context.Context, nr string, b Beleg, datei []byte) (int64, error) {
+func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, b Beleg, datei []byte) (int64, error) {
+	if err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+		return 0, err
+	}
 	if err := pruefeBeleg(&b); err != nil {
 		return 0, err
 	}
@@ -135,7 +226,10 @@ func (d *Dienst) BelegHinzufuegen(ctx context.Context, nr string, b Beleg, datei
 }
 
 // BelegAendern ändert die Angaben zu einem Beleg, nicht die Datei.
-func (d *Dienst) BelegAendern(ctx context.Context, nr string, b Beleg) error {
+func (d *Dienst) BelegAendern(ctx context.Context, wer Benutzer, nr string, b Beleg) error {
+	if err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+		return err
+	}
 	if err := pruefeBeleg(&b); err != nil {
 		return err
 	}
@@ -143,11 +237,17 @@ func (d *Dienst) BelegAendern(ctx context.Context, nr string, b Beleg) error {
 }
 
 // BelegLoeschen entfernt einen Beleg, solange die Reise nicht eingereicht ist.
-func (d *Dienst) BelegLoeschen(ctx context.Context, nr string, id int64) error {
+func (d *Dienst) BelegLoeschen(ctx context.Context, wer Benutzer, nr string, id int64) error {
+	if err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+		return err
+	}
 	return d.speicher.BelegLoeschen(ctx, nr, Genehmigt, id)
 }
 
-// BelegDatei liefert das Belegbild.
-func (d *Dienst) BelegDatei(ctx context.Context, nr string, id int64) (string, []byte, error) {
+// BelegDatei liefert das Belegbild an alle, die die Reise sehen dürfen.
+func (d *Dienst) BelegDatei(ctx context.Context, wer Benutzer, nr string, id int64) (string, []byte, error) {
+	if _, err := d.Reise(ctx, wer, nr); err != nil {
+		return "", nil, err
+	}
 	return d.speicher.BelegDatei(ctx, nr, id)
 }

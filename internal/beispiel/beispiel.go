@@ -6,6 +6,7 @@ import (
 	"embed"
 	"time"
 
+	"github.com/Noschvie/reikos/internal/anmeldung"
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
 )
@@ -13,10 +14,21 @@ import (
 //go:embed *.png
 var bilder embed.FS
 
-// Fuelle legt drei Beispielreisen an, sofern noch keine Reise vorhanden ist.
-func Fuelle(ctx context.Context, d *reise.Dienst, s reise.Speicher) error {
-	vorhanden, err := d.Reisen(ctx)
+// Speicher ist, was zum Anlegen der Beispiele nötig ist.
+type Speicher interface {
+	reise.Speicher
+	anmeldung.Speicher
+}
+
+// Fuelle legt für die Person drei Beispielreisen an, sofern es noch gar keine
+// Reise gibt. Genehmigt hat sie eine erfundene Person ohne Zugang.
+func Fuelle(ctx context.Context, d *reise.Dienst, s Speicher, wer reise.Benutzer) error {
+	vorhanden, err := s.Reisen(ctx)
 	if err != nil || len(vorhanden) > 0 {
+		return err
+	}
+	petra, err := s.BenutzerSpeichern(ctx, anmeldung.Person{Anbieter: "beispiel", Kennung: "genehmigung", Name: "Petra Moser", Rolle: reise.Abrechner})
+	if err != nil {
 		return err
 	}
 	zeit := func(monat time.Month, tag, std, min int, jahr int) time.Time {
@@ -34,21 +46,28 @@ func Fuelle(ctx context.Context, d *reise.Dienst, s reise.Speicher) error {
 		if r.Berechnung, err = d.Berechne(r.Antrag); err != nil {
 			return err
 		}
+		ziel := r.Stand
+		r.Stand, r.Inhaber = reise.Beantragt, wer
 		if _, err = s.Anlegen(ctx, r); err != nil {
 			return err
 		}
+		if ziel != reise.Beantragt {
+			if err = s.Wechsle(ctx, r.Nummer, reise.Wechsel{Von: reise.Beantragt, Nach: ziel, Version: 1, Person: petra.ID}); err != nil {
+				return err
+			}
+		}
 	}
 	const salzburg = "R-2026-148"
-	if _, err = beleg(ctx, d, salzburg, "bahn.png", reise.Beleg{Art: reise.ArtBahn, Name: "Bahnticket", Betrag: 8420, Steuer: 10}); err != nil {
+	if _, err = beleg(ctx, d, wer, salzburg, "bahn.png", reise.Beleg{Art: reise.ArtBahn, Name: "Bahnticket", Betrag: 8420, Steuer: 10}); err != nil {
 		return err
 	}
-	_, err = beleg(ctx, d, salzburg, "hotel.png", reise.Beleg{Art: reise.ArtHotel, Name: "Hotel, 1 Nacht", Betrag: 11900, Steuer: 10})
+	_, err = beleg(ctx, d, wer, salzburg, "hotel.png", reise.Beleg{Art: reise.ArtHotel, Name: "Hotel, 1 Nacht", Betrag: 11900, Steuer: 10})
 	return err
 }
 
 // Taxi fügt einer genehmigten Reise einen erfundenen Taxibeleg hinzu.
-func Taxi(ctx context.Context, d *reise.Dienst, nummer string) (int64, error) {
-	r, err := d.Reise(ctx, nummer)
+func Taxi(ctx context.Context, d *reise.Dienst, wer reise.Benutzer, nummer string) (int64, error) {
+	r, err := d.Reise(ctx, wer, nummer)
 	if err != nil {
 		return 0, err
 	}
@@ -56,13 +75,13 @@ func Taxi(ctx context.Context, d *reise.Dienst, nummer string) (int64, error) {
 	if z, _ := reise.FindeZiel(r.Ziel); z.Ausland() {
 		b.Steuer = 0
 	}
-	return beleg(ctx, d, nummer, "taxi.png", b)
+	return beleg(ctx, d, wer, nummer, "taxi.png", b)
 }
 
-func beleg(ctx context.Context, d *reise.Dienst, nummer, bild string, b reise.Beleg) (int64, error) {
+func beleg(ctx context.Context, d *reise.Dienst, wer reise.Benutzer, nummer, bild string, b reise.Beleg) (int64, error) {
 	datei, err := bilder.ReadFile(bild)
 	if err != nil {
 		return 0, err
 	}
-	return d.BelegHinzufuegen(ctx, nummer, b, datei)
+	return d.BelegHinzufuegen(ctx, wer, nummer, b, datei)
 }

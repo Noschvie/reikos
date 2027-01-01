@@ -8,6 +8,15 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 2s --health-retries 30
+    env:
+      TEST_DATENBANK: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -16,8 +25,31 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
-  docker:
+
+  # Startet alles wie auf dem Server und meldet sich an.
+  compose:
     runs-on: ubuntu-latest
+    env:
+      TEST_PASSWORD: nurfuertests1
+      LDAP_SECRET: nur-fuer-die-tests-auf-github-0001
+      DB_PASSWORD: nur-fuer-die-tests-auf-github-0002
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -t reikos:test .
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Starten
+        run: |
+          mkdir -p volumes/db volumes/ldap
+          export USER_ID=$(id -u) GROUP_ID=$(id -g)
+          docker compose up -d --build --wait --wait-timeout 180 reikos
+      - name: LDAP
+        run: |
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(docker compose ps -q ldap)")
+          TEST_LDAP_URL="ldap://$ip:3890" go test -count=1 -v -run TestLDAP ./internal/anmeldung
+      - name: Anmelden
+        run: |
+          curl -sSf -L -c cookies -b cookies -d benutzername=reisender -d "passwort=$TEST_PASSWORD" http://127.0.0.1:8080/anmelden | grep R-2026-148
+      - name: Protokolle
+        if: failure()
+        run: docker compose logs

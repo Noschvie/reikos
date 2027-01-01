@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Noschvie/reikos/internal/anmeldung"
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
 )
@@ -30,7 +31,7 @@ var vorlagenDateien embed.FS
 
 const maxDatei = 10 << 20
 
-var vorlagen = ladeVorlagen("liste", "neu", "reise", "fehlerseite")
+var vorlagen = ladeVorlagen("anmelden", "liste", "neu", "pruefung", "reise", "fehlerseite")
 
 func ladeVorlagen(namen ...string) map[string]*template.Template {
 	m := map[string]*template.Template{}
@@ -44,33 +45,47 @@ func ladeVorlagen(namen ...string) map[string]*template.Template {
 type Server struct {
 	// Dienst führt die Schritte aus.
 	Dienst *reise.Dienst
+	// Anmeldung stellt fest, wer anfragt.
+	Anmeldung *anmeldung.Dienst
+	// SichereCookies verlangt HTTPS für das Sitzungscookie.
+	SichereCookies bool
+	// NachAnmeldung wird, falls gesetzt, nach jeder Anmeldung aufgerufen.
+	NachAnmeldung func(context.Context, reise.Benutzer) error
 	// Gesund prüft, ob die Datenbank antwortet.
 	Gesund func(context.Context) error
 	// Beispielbeleg legt einen Musterbeleg an. nil blendet den Knopf aus.
-	Beispielbeleg func(ctx context.Context, nummer string) (int64, error)
+	Beispielbeleg func(ctx context.Context, b reise.Benutzer, nummer string) (int64, error)
 }
 
 // Handler verbindet Adressen und Funktionen.
 func (s *Server) Handler() http.Handler {
+	// Alles in m verlangt eine Anmeldung, auch später ergänzte Adressen.
 	m := http.NewServeMux()
-	m.Handle("GET /static/", http.FileServerFS(statisch))
 	m.Handle("GET /{$}", http.RedirectHandler("/reisen", http.StatusSeeOther))
-	m.HandleFunc("GET /gesund", s.gesund)
 	m.HandleFunc("GET /reisen", s.liste)
 	m.HandleFunc("GET /reisen/neu", s.neu)
 	m.HandleFunc("POST /reisen/vorschau", s.vorschau)
 	m.HandleFunc("POST /reisen", s.beantrage)
 	m.HandleFunc("GET /reisen/{nr}", s.reise)
-	m.HandleFunc("POST /reisen/{nr}/genehmigen", s.schritt((*reise.Dienst).Genehmige))
-	m.HandleFunc("POST /reisen/{nr}/einreichen", s.schritt((*reise.Dienst).ReicheEin))
+	m.HandleFunc("POST /reisen/{nr}/einreichen", s.einreichen)
+	m.HandleFunc("POST /reisen/{nr}/entscheidung", s.entscheiden)
 	m.HandleFunc("POST /reisen/{nr}/belege", s.belegNeu)
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}", s.belegAendern)
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}/loeschen", s.belegLoeschen)
 	m.HandleFunc("GET /reisen/{nr}/belege/{id}/datei", s.belegDatei)
+	m.HandleFunc("GET /pruefung", s.pruefung)
 	if s.Beispielbeleg != nil {
 		m.HandleFunc("POST /reisen/{nr}/beispielbeleg", s.beispielbeleg)
 	}
-	return kopfzeilen(http.NewCrossOriginProtection().Handler(m))
+
+	offen := http.NewServeMux()
+	offen.Handle("GET /static/", http.FileServerFS(statisch))
+	offen.HandleFunc("GET /gesund", s.gesund)
+	offen.HandleFunc("GET /anmelden", s.anmeldeseite)
+	offen.HandleFunc("POST /anmelden", s.anmelden)
+	offen.HandleFunc("POST /abmelden", s.abmelden)
+	offen.Handle("/", s.nurAngemeldet(m))
+	return kopfzeilen(http.NewCrossOriginProtection().Handler(offen))
 }
 
 func kopfzeilen(h http.Handler) http.Handler {
@@ -89,8 +104,10 @@ func kopfzeilen(h http.Handler) http.Handler {
 // zeige schreibt eine ganze Seite. Erst nach fehlerfreiem Aufbau wird gesendet.
 func zeige(w http.ResponseWriter, r *http.Request, status int, seite, titel string, inhalt any) {
 	c, err := r.Cookie("thema")
+	wer, _ := r.Context().Value(benutzerSchluessel{}).(reise.Benutzer)
 	sende(w, status, seite, "rahmen", map[string]any{
 		"Seite": seite, "Titel": titel, "Inhalt": inhalt, "Dunkel": err == nil && c.Value == "dunkel",
+		"Wer": wer, "Prueft": wer.Rolle == reise.Abrechner,
 	})
 }
 
@@ -113,7 +130,9 @@ func fehlerseite(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, reise.ErrNichtGefunden):
 		status, text = http.StatusNotFound, "Das gibt es nicht (mehr)."
 	case errors.Is(err, reise.ErrStand):
-		status, text = http.StatusConflict, "Das geht im aktuellen Stand der Reise nicht mehr."
+		status, text = http.StatusConflict, "Die Reise hat sich inzwischen geändert. Bitte öffne sie neu."
+	case errors.Is(err, reise.ErrVerboten):
+		status, text = http.StatusForbidden, "Dafür fehlt dir die Berechtigung."
 	default:
 		slog.Error("Anfrage", "pfad", r.URL.Path, "fehler", err)
 	}
@@ -130,7 +149,7 @@ func (s *Server) gesund(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) liste(w http.ResponseWriter, r *http.Request) {
-	l, err := s.Dienst.Reisen(r.Context())
+	l, err := s.Dienst.Eigene(r.Context(), werFragt(r))
 	if err != nil {
 		fehlerseite(w, r, err)
 		return
@@ -287,7 +306,7 @@ func (s *Server) beantrage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
 		return
 	}
-	nr, err := s.Dienst.Beantrage(r.Context(), a)
+	nr, err := s.Dienst.Beantrage(r.Context(), werFragt(r), a)
 	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
 		n := s.neuSeite(a)
 		n.Fehler = "Noch nicht gesendet. " + ef.Text
@@ -318,16 +337,27 @@ type belegEingabe struct {
 }
 
 type reiseSeite struct {
-	Reise         reise.Reise
-	Kacheln       []kachel
-	Wartet, Offen bool
-	Fehlende      string
-	Fehler        string
-	Gewaehlt      *reise.Beleg
-	Eingabe       belegEingabe
-	Arten         any
-	Saetze        []int
-	Beispiele     bool
+	Reise       reise.Reise
+	Kacheln     []kachel
+	Fremd       bool // gehört jemand anderem
+	Wartet      bool // auf die Genehmigung
+	Offen       bool // Belege können erfasst werden
+	Entscheiden bool // die angemeldete Person ist am Zug
+	Version     int
+	Fehlende    string
+	Zuletzt     *hinweis
+	Fehler      string
+	Gewaehlt    *reise.Beleg
+	Eingabe     belegEingabe
+	Arten       any
+	Saetze      []int
+	Beispiele   bool
+}
+
+// hinweis ist die Bemerkung zum letzten Schritt, z. B. beim Zurückgeben.
+type hinweis struct {
+	Person, Bemerkung string
+	Abgelehnt         bool
 }
 
 func (s *Server) reise(w http.ResponseWriter, r *http.Request) {
@@ -337,16 +367,24 @@ func (s *Server) reise(w http.ResponseWriter, r *http.Request) {
 // zeigeReise zeigt eine Reise. eingabe ersetzt nach einem Fehler die
 // gespeicherten Angaben im Belegformular.
 func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, beleg string, eingabe *belegEingabe, fehler string) {
-	re, err := s.Dienst.Reise(r.Context(), r.PathValue("nr"))
+	re, err := s.Dienst.Reise(r.Context(), werFragt(r), r.PathValue("nr"))
 	if err != nil {
 		fehlerseite(w, r, err)
 		return
 	}
+	wer := werFragt(r)
 	n := reiseSeite{
-		Reise: re, Kacheln: reiseKacheln(re), Fehler: fehler,
-		Wartet: re.Stand == reise.Beantragt, Offen: re.Stand == reise.Genehmigt,
-		Fehlende: strings.Join(re.Fehlende(), ", "),
-		Arten:    reise.Arten, Saetze: reise.Steuersaetze, Beispiele: s.Beispielbeleg != nil,
+		Reise: re, Kacheln: reiseKacheln(re), Fehler: fehler, Version: len(re.Verlauf),
+		Fremd:       re.Inhaber.ID != wer.ID,
+		Wartet:      re.Stand == reise.Beantragt,
+		Offen:       re.Stand == reise.Genehmigt && reise.DarfBearbeiten(wer, re),
+		Entscheiden: (re.Stand == reise.Beantragt || re.Stand == reise.Eingereicht) && reise.DarfEntscheiden(wer, re),
+		Fehlende:    strings.Join(re.Fehlende(), ", "),
+		Arten:       reise.Arten, Saetze: reise.Steuersaetze, Beispiele: s.Beispielbeleg != nil,
+	}
+	if i := len(re.Verlauf) - 1; i >= 0 && re.Verlauf[i].Bemerkung != "" {
+		e := re.Verlauf[i]
+		n.Zuletzt = &hinweis{e.Person, e.Bemerkung, e.Nach == reise.Abgelehnt}
 	}
 	if beleg != "neu" && len(re.Belege) > 0 {
 		i := slices.IndexFunc(re.Belege, func(b reise.Beleg) bool { return strconv.FormatInt(b.ID, 10) == beleg })
@@ -372,7 +410,7 @@ func reiseKacheln(r reise.Reise) []kachel {
 	}
 	summe := kachel{Name: "Erstattung", Wert: r.Erstattung().String(), Zusatz: "inklusive Belege", Summe: true}
 	switch r.Stand {
-	case reise.Beantragt:
+	case reise.Beantragt, reise.Abgelehnt:
 		summe.Zusatz = "ohne Belege"
 	case reise.Bezahlt:
 		summe.Zusatz = "überwiesen"
@@ -380,15 +418,47 @@ func reiseKacheln(r reise.Reise) []kachel {
 	return []kachel{dauer(e), taggeld(e), {Name: "Nächtigung und Fahrt", Wert: (e.Naechtigung + e.Fahrt).String(), Zusatz: "pauschal"}, belege, summe}
 }
 
-func (s *Server) schritt(f func(*reise.Dienst, context.Context, string) error) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		nr := r.PathValue("nr")
-		if err := f(s.Dienst, r.Context(), nr); err != nil {
-			fehlerseite(w, r, err)
-			return
-		}
-		http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
+func (s *Server) pruefung(w http.ResponseWriter, r *http.Request) {
+	l, err := s.Dienst.ZuBearbeiten(r.Context(), werFragt(r))
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
 	}
+	zeige(w, r, http.StatusOK, "pruefung", "Genehmigen und prüfen", l)
+}
+
+// version ist der Stand des Verlaufs, den die Person vor sich hatte.
+func version(r *http.Request) int {
+	v, err := strconv.Atoi(r.PostFormValue("version"))
+	if err != nil {
+		return -1 // passt nie
+	}
+	return v
+}
+
+func (s *Server) einreichen(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	nr := r.PathValue("nr")
+	if err := s.Dienst.ReicheEin(r.Context(), werFragt(r), nr, version(r)); err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
+}
+
+func (s *Server) entscheiden(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	nr := r.PathValue("nr")
+	err := s.Dienst.Entscheide(r.Context(), werFragt(r), nr, reise.Entscheidung(r.PostFormValue("schritt")), version(r), r.PostFormValue("bemerkung"))
+	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
+		s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, ef.Text)
+		return
+	}
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
 }
 
 func liesBeleg(r *http.Request) (reise.Beleg, belegEingabe, error) {
@@ -420,7 +490,7 @@ func (s *Server) belegNeu(w http.ResponseWriter, r *http.Request) {
 	}
 	var id int64
 	if err == nil {
-		id, err = s.Dienst.BelegHinzufuegen(r.Context(), r.PathValue("nr"), b, datei)
+		id, err = s.Dienst.BelegHinzufuegen(r.Context(), werFragt(r), r.PathValue("nr"), b, datei)
 	}
 	s.nachBeleg(w, r, err, id, "neu", eingabe)
 }
@@ -457,22 +527,22 @@ func (s *Server) belegAendern(w http.ResponseWriter, r *http.Request) {
 	b, eingabe, err := liesBeleg(r)
 	b.ID = belegID(r)
 	if err == nil {
-		err = s.Dienst.BelegAendern(r.Context(), r.PathValue("nr"), b)
+		err = s.Dienst.BelegAendern(r.Context(), werFragt(r), r.PathValue("nr"), b)
 	}
 	s.nachBeleg(w, r, err, b.ID, r.PathValue("id"), eingabe)
 }
 
 func (s *Server) belegLoeschen(w http.ResponseWriter, r *http.Request) {
-	s.nachBeleg(w, r, s.Dienst.BelegLoeschen(r.Context(), r.PathValue("nr"), belegID(r)), 0, "", belegEingabe{})
+	s.nachBeleg(w, r, s.Dienst.BelegLoeschen(r.Context(), werFragt(r), r.PathValue("nr"), belegID(r)), 0, "", belegEingabe{})
 }
 
 func (s *Server) beispielbeleg(w http.ResponseWriter, r *http.Request) {
-	id, err := s.Beispielbeleg(r.Context(), r.PathValue("nr"))
+	id, err := s.Beispielbeleg(r.Context(), werFragt(r), r.PathValue("nr"))
 	s.nachBeleg(w, r, err, id, "", belegEingabe{})
 }
 
 func (s *Server) belegDatei(w http.ResponseWriter, r *http.Request) {
-	typ, datei, err := s.Dienst.BelegDatei(r.Context(), r.PathValue("nr"), belegID(r))
+	typ, datei, err := s.Dienst.BelegDatei(r.Context(), werFragt(r), r.PathValue("nr"), belegID(r))
 	if err != nil {
 		fehlerseite(w, r, err)
 		return

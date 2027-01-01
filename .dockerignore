@@ -1,4 +1,3 @@
 .git
 .env
 volumes
-*.db*

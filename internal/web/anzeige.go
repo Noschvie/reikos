@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata" // das Docker-Image enthält keine Zeitzonen
 
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
@@ -17,11 +18,24 @@ var (
 	wochen  = []string{"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"}
 	staende = map[reise.Stand]string{
 		reise.Beantragt: "Wartet auf Genehmigung", reise.Genehmigt: "Genehmigt",
-		reise.Eingereicht: "In Prüfung", reise.Bezahlt: "Ausbezahlt",
+		reise.Eingereicht: "In Prüfung", reise.Geprueft: "Geprüft", reise.Abgelehnt: "Abgelehnt", reise.Bezahlt: "Ausbezahlt",
 	}
+	schritte = map[reise.Stand]string{
+		reise.Beantragt: "Beantragt", reise.Genehmigt: "Genehmigt", reise.Eingereicht: "Eingereicht",
+		reise.Geprueft: "Prüfung abgeschlossen", reise.Abgelehnt: "Abgelehnt", reise.Bezahlt: "Ausbezahlt",
+	}
+	wien = func() *time.Location {
+		o, err := time.LoadLocation("Europe/Vienna")
+		if err != nil {
+			panic(err) // die Zeitzonen sind im Programm enthalten
+		}
+		return o
+	}()
 	hilfen = template.FuncMap{
 		"zeitraum": zeitraum, "wochentag": wochentag, "minuten": minuten,
 		"tag": format("2006-01-02"), "uhr": format("15:04"),
+		"zeitpunkt": func(t time.Time) string { return t.In(wien).Format("2.1.2006, 15:04") },
+		"schritte":  benenne, "kuerzel": kuerzel,
 		"stand": func(s reise.Stand) string { return staende[s] },
 	}
 )
@@ -89,4 +103,36 @@ func liesBetrag(s string) (regeln.Cent, error) {
 		return 0, errBetrag
 	}
 	return regeln.Cent(n), nil
+}
+
+type zeile struct {
+	reise.Eintrag
+	Name string
+}
+
+// benenne beschreibt die Schritte im Verlauf. "Genehmigt" nach "Eingereicht"
+// heißt, dass die Abrechnung zurückgegeben wurde.
+func benenne(verlauf []reise.Eintrag) []zeile {
+	var l []zeile
+	for i, e := range verlauf {
+		z := zeile{e, schritte[e.Nach]}
+		if e.Nach == reise.Genehmigt && i > 0 && verlauf[i-1].Nach == reise.Eingereicht {
+			z.Name = "Zurückgegeben"
+		}
+		l = append(l, z)
+	}
+	return l
+}
+
+// kuerzel liefert die Anfangsbuchstaben des ersten und letzten Namens.
+func kuerzel(name string) string {
+	teile := strings.Fields(name)
+	if len(teile) == 0 {
+		return ""
+	}
+	k := string([]rune(teile[0])[:1])
+	if len(teile) > 1 {
+		k += string([]rune(teile[len(teile)-1])[:1])
+	}
+	return strings.ToUpper(k)
 }

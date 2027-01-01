@@ -1,3 +1,10 @@
+# Testinstanz im internen Netz, per http und mit eigenem LDAP. Nur für Testdaten.
+name: reikos
+
+# Fehlt ein Verzeichnis, bricht der Start mit einer Meldung ab. Docker würde es sonst als root anlegen.
+x-bind: &bind
+  create_host_path: false
+
 services:
   reikos:
     build: .
@@ -6,13 +13,104 @@ services:
     environment:
       BEISPIELE: "${BEISPIELE:-ja}"
       TMPDIR: /tmp
+      PGHOST: db
+      PGUSER: reikos
+      PGDATABASE: reikos
+      PGPASSWORD: ${DB_PASSWORD:?In .env setzen}
+      LDAP_URL: ldap://ldap:3890
+      LDAP_DN: uid=admin,ou=people,dc=example,dc=com
+      LDAP_PASSWORT: ${TEST_PASSWORD:?In .env setzen}
+      LDAP_BASIS: ou=people,dc=example,dc=com
+      LDAP_GRUPPE_REISENDE: cn=reikos-reisende,ou=groups,dc=example,dc=com
+      LDAP_GRUPPE_ABRECHNER: cn=reikos-abrechner,ou=groups,dc=example,dc=com
+    depends_on:
+      db:
+        condition: service_healthy
+      ldap-users:
+        condition: service_completed_successfully
     ports:
       - "${PORT:-8080}:8080"
-    volumes:
-      - ./volumes/daten:/daten
     tmpfs:
       - /tmp
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
+
+  db:
+    image: postgres:18
+    user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: reikos
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?In .env setzen}
+    volumes:
+      - type: bind
+        source: ./volumes/db
+        target: /var/lib/postgresql
+        bind: *bind
+    healthcheck:
+      # Über TCP, denn während der Einrichtung antwortet PostgreSQL nur lokal.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "reikos"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  # Prüft Benutzername und Passwort. Nur für die anderen Dienste erreichbar.
+  ldap:
+    image: lldap/lldap:v0.6.4-debian-rootless
+    user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
+    restart: unless-stopped
+    environment:
+      # Ohne diese Zeilen startet der Dienst nicht, wenn IPv6 auf der VM abgeschaltet ist.
+      LLDAP_LDAP_HOST: 0.0.0.0
+      LLDAP_HTTP_HOST: 0.0.0.0
+      LLDAP_HEALTHCHECK_OPTIONS__LDAP_HOST: 127.0.0.1
+      LLDAP_HEALTHCHECK_OPTIONS__HTTP_HOST: 127.0.0.1
+      LLDAP_LDAP_BASE_DN: dc=example,dc=com
+      # Die inneren Anführungszeichen sind nötig, sonst liest lldap reine Ziffern als Zahl und startet nicht.
+      LLDAP_LDAP_USER_PASS: '"${TEST_PASSWORD:?In .env setzen}"'
+      LLDAP_FORCE_LDAP_USER_PASS_RESET: always
+      LLDAP_JWT_SECRET: '"${LDAP_SECRET:?In .env setzen}"'
+      LLDAP_KEY_SEED: '"${LDAP_SECRET:?In .env setzen}"'
+    volumes:
+      # Muss erhalten bleiben: Die Kennungen der Benutzer entstehen beim Anlegen.
+      - type: bind
+        source: ./volumes/ldap
+        target: /data
+        bind: *bind
+    healthcheck:
+      test: ["CMD", "/app/lldap", "healthcheck", "--config-file", "/data/lldap_config.toml"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
+
+  # Legt Gruppen und Testbenutzer an, setzt ihre Passwörter und beendet sich.
+  ldap-users:
+    image: lldap/lldap:v0.6.4-debian-rootless
+    entrypoint: ["/app/bootstrap.sh"]
+    environment:
+      LLDAP_URL: http://ldap:17170
+      LLDAP_ADMIN_PASSWORD: ${TEST_PASSWORD:?In .env setzen}
+    configs:
+      - source: ldap-groups
+        target: /bootstrap/group-configs/groups.json
+      - source: ldap-users
+        target: /bootstrap/user-configs/users.json
+    depends_on:
+      ldap:
+        condition: service_healthy
+
+configs:
+  ldap-groups:
+    content: |
+      {"name": "reikos-reisende"}
+      {"name": "reikos-abrechner"}
+  ldap-users:
+    content: |
+      {"id": "reisender", "email": "reisender@example.com", "firstName": "Rene", "lastName": "Reisender", "password": "${TEST_PASSWORD}", "groups": ["reikos-reisende"]}
+      {"id": "abrechner", "email": "abrechner@example.com", "firstName": "Anna", "lastName": "Abrechner", "password": "${TEST_PASSWORD}", "groups": ["reikos-abrechner"]}

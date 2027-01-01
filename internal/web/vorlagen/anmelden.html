@@ -1,0 +1,7 @@
+{{define "inhalt"}}<section class="karte anmelden"><h1>Anmelden</h1>
+{{template "fehler" .Fehler}}
+<form class="seite-form" method="post" action="/anmelden">
+<div class="feld"><label for="benutzername">Benutzername</label><input id="benutzername" name="benutzername" class="eingabe" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="100" value="{{.Name}}"{{if not .Name}} autofocus{{end}}></div>
+<div class="feld"><label for="passwort">Passwort</label><input id="passwort" name="passwort" class="eingabe" type="password" autocomplete="current-password" required{{if .Name}} autofocus{{end}}></div>
+<button class="knopf haupt">Anmelden</button>
+</form></section>{{end}}

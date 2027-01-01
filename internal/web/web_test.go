@@ -3,40 +3,74 @@ package web
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Noschvie/reikos/internal/anmeldung"
 	"github.com/Noschvie/reikos/internal/beispiel"
+	"github.com/Noschvie/reikos/internal/pgtest"
 	"github.com/Noschvie/reikos/internal/regeln"
 	"github.com/Noschvie/reikos/internal/reise"
-	"github.com/Noschvie/reikos/internal/sqlite"
 )
+
+// pruefer kennt zwei Personen mit demselben Passwort.
+type pruefer struct{}
+
+func (pruefer) Pruefe(_ context.Context, name, passwort string) (anmeldung.Person, error) {
+	rolle := map[string]reise.Rolle{"reisender": reise.Reisender, "zweiter": reise.Reisender, "abrechner": reise.Abrechner}[name]
+	switch {
+	case name == "kaputt":
+		return anmeldung.Person{}, errors.New("Verzeichnis antwortet nicht")
+	case rolle == "" || passwort != "geheim123":
+		return anmeldung.Person{}, anmeldung.ErrFalsch
+	}
+	return anmeldung.Person{Anbieter: "test", Kennung: name, Name: "Test " + name, Rolle: rolle}, nil
+}
 
 func server(t *testing.T) *httptest.Server {
 	t.Helper()
-	db, err := sqlite.Oeffne(filepath.Join(t.TempDir(), "a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := pgtest.Oeffne(t, pgtest.Adresse(t))
 	werk, err := regeln.NeuOesterreich()
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := reise.NeuerDienst(werk, db)
-	if err := beispiel.Fuelle(context.Background(), d, db); err != nil {
+	s := &Server{Dienst: d, Anmeldung: anmeldung.NeuerDienst(pruefer{}, db), Gesund: db.Ping,
+		NachAnmeldung: func(ctx context.Context, b reise.Benutzer) error {
+			if b.Rolle != reise.Reisender {
+				return nil
+			}
+			return beispiel.Fuelle(ctx, d, db, b)
+		},
+		Beispielbeleg: func(ctx context.Context, b reise.Benutzer, nr string) (int64, error) {
+			return beispiel.Taxi(ctx, d, b, nr)
+		}}
+	h := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { h.Close() })
+	return h
+}
+
+// browser liefert einen Client mit Cookies, angemeldet als name.
+func browser(t *testing.T, h *httptest.Server, name string) *http.Client {
+	t.Helper()
+	j, err := cookiejar.New(nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Dienst: d, Gesund: db.Ping, Beispielbeleg: func(ctx context.Context, nr string) (int64, error) { return beispiel.Taxi(ctx, d, nr) }}
-	h := httptest.NewServer(s.Handler())
-	t.Cleanup(func() { h.Close(); db.Close() })
-	return h
+	c := &http.Client{Jar: j}
+	r, err := c.PostForm(h.URL+"/anmelden", url.Values{"benutzername": {name}, "passwort": {"geheim123"}})
+	if status, _, _ := hole(t, r, err); status != http.StatusOK {
+		t.Fatalf("Anmeldung als %s: %d", name, status)
+	}
+	return c
 }
 
 func hole(t *testing.T, r *http.Response, err error) (int, string, *http.Response) {
@@ -85,11 +119,13 @@ func belegformular(t *testing.T, datei []byte, betrag string) (string, io.Reader
 
 func TestGanzerAblauf(t *testing.T) {
 	h := server(t)
-	r, err := http.Get(h.URL + "/reisen")
+	rene := browser(t, h, "reisender")
+	anna := browser(t, h, "abrechner")
+	r, err := rene.Get(h.URL + "/reisen")
 	_, text, _ := hole(t, r, err)
 	enthaelt(t, text, "R-2026-146", "210,00 €", "Salzburg, Schulung")
 
-	r, err = http.PostForm(h.URL+"/reisen", formular())
+	r, err = rene.PostForm(h.URL+"/reisen", formular())
 	_, text, antwort := hole(t, r, err)
 	if p := antwort.Request.URL.Path; p != "/reisen/R-2027-003" {
 		t.Fatalf("gelandet auf %s", p)
@@ -97,45 +133,132 @@ func TestGanzerAblauf(t *testing.T) {
 	enthaelt(t, text, "18. bis 20. Jänner 2027", "75,00 €", "34,00 €", "109,00 €", "Wartet auf Genehmigung", "&lt;b&gt;Workshop")
 
 	nr := h.URL + "/reisen/R-2027-003"
-	r, err = http.PostForm(nr+"/genehmigen", nil)
+	r, err = rene.PostForm(nr+"/entscheidung", url.Values{"schritt": {"genehmigen"}, "version": {"1"}})
+	if status, _, _ := hole(t, r, err); status != http.StatusForbidden {
+		t.Errorf("eigene Reise genehmigen: %d", status)
+	}
+	r, err = anna.Get(h.URL + "/pruefung")
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "R-2027-003", "Test reisender")
+	r, err = anna.Get(nr)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "Mittagessen gestellt", `value="genehmigen"`)
+	r, err = anna.PostForm(nr+"/entscheidung", url.Values{"schritt": {"ablehnen"}, "version": {"1"}})
+	status, text, _ := hole(t, r, err)
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("Ablehnen ohne Begründung: %d", status)
+	}
+	enthaelt(t, text, "Bitte eine Bemerkung angeben")
+	r, err = anna.PostForm(nr+"/entscheidung", url.Values{"schritt": {"genehmigen"}, "version": {"1"}})
+	hole(t, r, err)
+	r, err = rene.Get(nr)
 	_, text, _ = hole(t, r, err)
 	enthaelt(t, text, "Genehmigt", "Noch kein Beleg:</b> Bahnticket.")
 
 	typ, koerper := belegformular(t, []byte("\x89PNG\r\n\x1a\n"), "1.234,50")
-	r, err = http.Post(nr+"/belege", typ, koerper)
+	r, err = rene.Post(nr+"/belege", typ, koerper)
 	_, text, antwort = hole(t, r, err)
 	enthaelt(t, text, "1.343,50 €", "205,75 €")
 	id := antwort.Request.URL.Query().Get("beleg")
 
-	r, err = http.Get(nr + "/belege/" + id + "/datei")
+	r, err = rene.Get(nr + "/belege/" + id + "/datei")
 	if _, _, a := hole(t, r, err); a.Header.Get("Content-Type") != "image/png" || a.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("Kopfzeilen %v", a.Header)
 	}
 
-	r, err = http.PostForm(nr+"/belege/"+id, url.Values{"art": {"taxi"}, "betrag": {"abc"}, "steuer": {"10"}})
-	status, text, _ := hole(t, r, err)
+	r, err = rene.PostForm(nr+"/belege/"+id, url.Values{"art": {"taxi"}, "betrag": {"abc"}, "steuer": {"10"}})
+	status, text, _ = hole(t, r, err)
 	if status != http.StatusUnprocessableEntity {
 		t.Errorf("Status %d", status)
 	}
 	enthaelt(t, text, "gültigen Betrag", `value="abc"`)
 
-	r, err = http.PostForm(nr+"/einreichen", nil)
+	r, err = rene.PostForm(nr+"/einreichen", url.Values{"version": {"2"}})
 	_, text, _ = hole(t, r, err)
 	enthaelt(t, text, "In Prüfung")
-	r, err = http.PostForm(nr+"/belege/"+id+"/loeschen", nil)
+	r, err = rene.PostForm(nr+"/belege/"+id+"/loeschen", nil)
 	if status, _, _ = hole(t, r, err); status != http.StatusConflict {
 		t.Errorf("Löschen nach dem Einreichen: %d", status)
+	}
+	r, err = anna.PostForm(nr+"/entscheidung", url.Values{"schritt": {"zurueckgeben"}, "version": {"3"}, "bemerkung": {"Ticket fehlt"}})
+	hole(t, r, err)
+	r, err = rene.Get(nr)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "Ticket fehlt", "Zurückgegeben", "Abrechnung einreichen")
+}
+
+// Ohne Anmeldung darf außer der Anmeldeseite nichts erreichbar sein.
+func TestOhneAnmeldung(t *testing.T) {
+	h := server(t)
+	angemeldet := browser(t, h, "reisender") // legt die Beispielreisen an
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for _, a := range []string{"GET /", "GET /reisen", "GET /reisen/neu", "POST /reisen", "GET /pruefung", "GET /gibtsnicht",
+		"GET /reisen/R-2026-148", "GET /reisen/R-2026-148/belege/1/datei", "POST /reisen/R-2026-148/belege", "POST /reisen/R-2026-148/belege/1",
+		"POST /reisen/R-2026-148/belege/1/loeschen", "POST /reisen/R-2026-148/beispielbeleg", "POST /reisen/R-2026-148/einreichen", "POST /reisen/R-2026-148/entscheidung"} {
+		art, pfad, _ := strings.Cut(a, " ")
+		q, _ := http.NewRequest(art, h.URL+pfad, nil)
+		q.AddCookie(&http.Cookie{Name: sitzungscookie, Value: "erfunden"})
+		r, err := c.Do(q)
+		if status, _, a := hole(t, r, err); status != http.StatusSeeOther || a.Header.Get("Location") != "/anmelden" {
+			t.Errorf("%s %s: %d", art, pfad, status)
+		}
+	}
+	r, err := c.Post(h.URL+"/reisen/vorschau", "", nil)
+	if status, _, _ := hole(t, r, err); status != http.StatusUnauthorized {
+		t.Errorf("Vorschau: %d", status)
+	}
+	r, err = angemeldet.Get(h.URL + "/reisen/R-2026-148/belege/1/datei")
+	if status, _, _ := hole(t, r, err); status != http.StatusOK {
+		t.Errorf("Gegenprobe angemeldet: %d", status)
+	}
+}
+
+func TestFremdeReise(t *testing.T) {
+	h := server(t)
+	browser(t, h, "reisender")
+	zweiter := browser(t, h, "zweiter")
+	for _, p := range []string{"", "/belege/1/datei"} {
+		r, err := zweiter.Get(h.URL + "/reisen/R-2026-148" + p)
+		if status, _, _ := hole(t, r, err); status != http.StatusNotFound {
+			t.Errorf("fremde Reise%s: %d", p, status)
+		}
+	}
+	r, err := zweiter.Get(h.URL + "/pruefung")
+	if status, _, _ := hole(t, r, err); status != http.StatusForbidden {
+		t.Errorf("Prüfliste: %d", status)
+	}
+}
+
+func TestAnmeldenUndAbmelden(t *testing.T) {
+	h := server(t)
+	for name, soll := range map[string]int{"reisender": http.StatusUnauthorized, "unbekannt": http.StatusUnauthorized, "kaputt": http.StatusServiceUnavailable} {
+		r, err := http.PostForm(h.URL+"/anmelden", url.Values{"benutzername": {name}, "passwort": {"falsch"}})
+		if status, _, a := hole(t, r, err); status != soll || len(a.Cookies()) > 0 {
+			t.Errorf("%s: %d, Cookies %v", name, status, a.Cookies())
+		}
+	}
+	c := browser(t, h, "reisender")
+	u, _ := url.Parse(h.URL)
+	alt := c.Jar.Cookies(u)
+	r, err := c.PostForm(h.URL+"/abmelden", nil)
+	hole(t, r, err)
+	// Auch ein aufgehobenes Cookie gilt danach nicht mehr.
+	c.Jar.SetCookies(u, alt)
+	r, err = c.Get(h.URL + "/reisen")
+	if _, _, a := hole(t, r, err); a.Request.URL.Path != "/anmelden" {
+		t.Errorf("nach dem Abmelden gelandet auf %s", a.Request.URL.Path)
 	}
 }
 
 func TestVorschau(t *testing.T) {
 	h := server(t)
+	c := browser(t, h, "reisender")
 	f := formular()
-	r, err := http.PostForm(h.URL+"/reisen/vorschau", f)
+	r, err := c.PostForm(h.URL+"/reisen/vorschau", f)
 	_, text, _ := hole(t, r, err)
 	enthaelt(t, text, "75,00 €", "15,00 €", `id="tage"`)
 	f.Set("bis_tag", "2027-01-17")
-	r, err = http.PostForm(h.URL+"/reisen/vorschau", f)
+	r, err = c.PostForm(h.URL+"/reisen/vorschau", f)
 	_, text, _ = hole(t, r, err)
 	enthaelt(t, text, "Rückkehr muss nach der Abfahrt")
 	if strings.Contains(text, `id="tage"`) {
@@ -145,9 +268,10 @@ func TestVorschau(t *testing.T) {
 
 func TestAbgelehnt(t *testing.T) {
 	h := server(t)
+	c := browser(t, h, "reisender")
 	f := formular()
 	f.Set("zweck", "")
-	r, err := http.PostForm(h.URL+"/reisen", f)
+	r, err := c.PostForm(h.URL+"/reisen", f)
 	status, text, _ := hole(t, r, err)
 	if status != http.StatusUnprocessableEntity {
 		t.Errorf("ohne Zweck: %d", status)
@@ -166,6 +290,10 @@ func TestAbgelehnt(t *testing.T) {
 		typ, koerper := belegformular(t, fall.datei, "1,00")
 		// Ohne Netzwerk, weil der Server die Verbindung bei zu großen Dateien vorzeitig schließt.
 		q := httptest.NewRequest("POST", belege, koerper)
+		u, _ := url.Parse(h.URL)
+		for _, k := range c.Jar.Cookies(u) {
+			q.AddCookie(k)
+		}
 		q.Header.Set("Content-Type", typ)
 		w := httptest.NewRecorder()
 		h.Config.Handler.ServeHTTP(w, q)
@@ -174,13 +302,13 @@ func TestAbgelehnt(t *testing.T) {
 		}
 	}
 
-	q, _ := http.NewRequest("POST", h.URL+"/reisen/R-2027-002/genehmigen", nil)
+	q, _ := http.NewRequest("POST", h.URL+"/reisen/R-2026-148/einreichen", nil)
 	q.Header.Set("Sec-Fetch-Site", "cross-site")
-	r, err = http.DefaultClient.Do(q)
+	r, err = c.Do(q)
 	if status, _, _ = hole(t, r, err); status != http.StatusForbidden {
 		t.Errorf("Aufruf von fremder Seite: %d", status)
 	}
-	r, err = http.Get(h.URL + "/reisen/R-1")
+	r, err = c.Get(h.URL + "/reisen/R-1")
 	if status, _, _ = hole(t, r, err); status != http.StatusNotFound {
 		t.Errorf("unbekannte Reise: %d", status)
 	}
