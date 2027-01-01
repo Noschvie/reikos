@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package web ist die Oberfläche: HTML vom Server, ein wenig JavaScript zum
 // Nachladen der Beträge.
 package web

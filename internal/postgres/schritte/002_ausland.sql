@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2027 Noschvie
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+
 -- Bisher gab es vier feste Ziele, nur München lag im Ausland.
 ALTER TABLE reisen
 	ADD COLUMN land     text,      -- Schlüssel in saetze.json

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package reise enthält den Ablauf einer Reise: anlegen, genehmigen, Belege
 // erfassen, einreichen. Gerechnet wird über regeln.Regelwerk, gespeichert
 // über Speicher.

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Package regeln berechnet Taggeld, Nächtigungsgeld und Kilometergeld.
 // Es kennt weder Datenbank noch Oberfläche.
 package regeln

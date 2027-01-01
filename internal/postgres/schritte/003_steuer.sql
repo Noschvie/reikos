@@ -1,3 +1,6 @@
+-- SPDX-FileCopyrightText: 2027 Noschvie
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+
 -- Mehrere Umsatzsteuersätze je Beleg, in Promille. Bestehende Belege bekommen
 -- eine Position mit ihrem bisherigen Satz und demselben Steuerbetrag.
 ALTER TABLE belege

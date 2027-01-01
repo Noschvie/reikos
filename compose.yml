@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2027 Noschvie
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Testinstanz im internen Netz, per http und mit eigenem LDAP. Nur für Testdaten.
 name: reikos
 
