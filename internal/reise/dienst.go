@@ -178,12 +178,12 @@ func DarfEntscheiden(b Benutzer, r Reise) bool {
 
 // erlaubt liest die Reise und prüft ein Recht. Der Inhaber einer Reise ändert
 // sich nie, das Ergebnis bleibt daher bis zum Schreiben gültig.
-func (d *Dienst) erlaubt(ctx context.Context, b Benutzer, nr string, darf func(Benutzer, Reise) bool) error {
+func (d *Dienst) erlaubt(ctx context.Context, b Benutzer, nr string, darf func(Benutzer, Reise) bool) (Reise, error) {
 	r, err := d.Reise(ctx, b, nr)
 	if err == nil && !darf(b, r) {
 		err = ErrVerboten
 	}
-	return err
+	return r, err
 }
 
 // Entscheidung ist ein Schritt, den ein Abrechner auslöst.
@@ -199,7 +199,7 @@ const (
 // Entscheide führt eine Entscheidung aus. Ablehnen und Zurückgeben brauchen
 // eine Begründung.
 func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entscheidung, version int, bemerkung string) error {
-	if err := d.erlaubt(ctx, b, nr, DarfEntscheiden); err != nil {
+	if _, err := d.erlaubt(ctx, b, nr, DarfEntscheiden); err != nil {
 		return err
 	}
 	w := Wechsel{Version: version, Person: b.ID, Bemerkung: strings.TrimSpace(bemerkung)}
@@ -226,43 +226,71 @@ func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entsch
 
 // ReicheEin übergibt die Abrechnung zur Prüfung. Danach sind Belege gesperrt.
 func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int) error {
-	if err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
+	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
 		return err
 	}
 	return d.speicher.Wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID})
 }
 
-func pruefeBeleg(b *Beleg) error {
-	i := slices.IndexFunc(Arten, func(a struct {
-		Art  Art
-		Name string
-	}) bool {
-		return a.Art == b.Art
-	})
-	if i < 0 {
+const maxPositionen = 6
+
+// pruefeBeleg prüft die Angaben und ergänzt Bezeichnung und Summe. Die
+// Steuer jeder Position steht schon fest.
+func (d *Dienst) pruefeBeleg(b *Beleg, r Reise) error {
+	k, ok := kategorie(b.Art)
+	if !ok {
 		return fehler("Bitte die Art des Belegs auswählen.")
 	}
 	if b.Name = strings.TrimSpace(b.Name); b.Name == "" {
-		b.Name = Arten[i].Name
+		b.Name = k.Name
 	}
-	switch {
-	case zuLang(b.Name):
+	if zuLang(b.Name) {
 		return fehler("Die Bezeichnung darf höchstens 200 Zeichen haben.")
-	case b.Betrag <= 0:
-		return fehler("Der Betrag muss größer als null sein.")
-	case !slices.Contains(Steuersaetze, b.Steuer):
-		return fehler("Bitte einen Umsatzsteuersatz auswählen.")
+	}
+	tag, err := time.Parse(time.DateOnly, b.Datum)
+	if err != nil {
+		return fehler("Bitte das Datum des Belegs angeben.")
+	}
+	if tag.Before(r.Von.AddDate(-1, 0, 0)) || tag.After(r.Bis.AddDate(1, 0, 0)) {
+		return fehler("Das Datum des Belegs liegt mehr als ein Jahr neben der Reise.")
+	}
+	if len(b.Positionen) == 0 || len(b.Positionen) > maxPositionen {
+		return fehler(fmt.Sprintf("Ein Beleg braucht 1 bis %d Beträge.", maxPositionen))
+	}
+	b.Positionen = slices.Clone(b.Positionen)
+	saetze := d.Steuersaetze(b.Datum)
+	b.Betrag = 0
+	for i := range b.Positionen {
+		p := &b.Positionen[i]
+		if b.Ausland {
+			p.Satz, p.Steuer = 0, 0
+		}
+		switch {
+		case p.Brutto <= 0:
+			return fehler("Der Betrag muss größer als null sein.")
+		case !slices.Contains(saetze, p.Satz):
+			return fehler(fmt.Sprintf("Der Umsatzsteuersatz galt am %s nicht. Bitte einen anderen auswählen.", tag.Format("2.1.2006")))
+		case p.Satz == 0 && p.Steuer != 0:
+			return fehler("Bei 0 % kann keine Umsatzsteuer enthalten sein.")
+		case p.Steuer < 0 || p.Steuer >= p.Brutto:
+			return fehler("Die Umsatzsteuer muss kleiner als der Betrag sein.")
+		}
+		b.Betrag += p.Brutto
 	}
 	return nil
 }
 
+// Steuersaetze nennt die Umsatzsteuersätze in Promille, die an einem Tag gelten.
+func (d *Dienst) Steuersaetze(tag string) []int { return d.regeln.Steuersaetze(tag) }
+
 // BelegHinzufuegen speichert einen Beleg. Der Dateityp wird am Inhalt
 // erkannt, nicht am Dateinamen.
 func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, b Beleg, datei []byte) (int64, error) {
-	if err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+	r, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten)
+	if err != nil {
 		return 0, err
 	}
-	if err := pruefeBeleg(&b); err != nil {
+	if err := d.pruefeBeleg(&b, r); err != nil {
 		return 0, err
 	}
 	b.Typ = http.DetectContentType(datei)
@@ -274,10 +302,11 @@ func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, 
 
 // BelegAendern ändert die Angaben zu einem Beleg, nicht die Datei.
 func (d *Dienst) BelegAendern(ctx context.Context, wer Benutzer, nr string, b Beleg) error {
-	if err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+	r, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten)
+	if err != nil {
 		return err
 	}
-	if err := pruefeBeleg(&b); err != nil {
+	if err := d.pruefeBeleg(&b, r); err != nil {
 		return err
 	}
 	return d.speicher.BelegAendern(ctx, nr, Genehmigt, b)
@@ -285,7 +314,7 @@ func (d *Dienst) BelegAendern(ctx context.Context, wer Benutzer, nr string, b Be
 
 // BelegLoeschen entfernt einen Beleg, solange die Reise nicht eingereicht ist.
 func (d *Dienst) BelegLoeschen(ctx context.Context, wer Benutzer, nr string, id int64) error {
-	if err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+	if _, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
 		return err
 	}
 	return d.speicher.BelegLoeschen(ctx, nr, Genehmigt, id)

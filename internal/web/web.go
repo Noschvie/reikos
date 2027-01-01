@@ -32,7 +32,7 @@ var vorlagenDateien embed.FS
 
 const maxDatei = 10 << 20
 
-var vorlagen = ladeVorlagen("anmelden", "liste", "neu", "pruefung", "reise", "fehlerseite")
+var vorlagen = ladeVorlagen("anmelden", "auswertung", "liste", "neu", "pruefung", "reise", "fehlerseite")
 
 func ladeVorlagen(namen ...string) map[string]*template.Template {
 	m := map[string]*template.Template{}
@@ -74,7 +74,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}", s.belegAendern)
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}/loeschen", s.belegLoeschen)
 	m.HandleFunc("GET /reisen/{nr}/belege/{id}/datei", s.belegDatei)
+	m.HandleFunc("POST /reisen/{nr}/steuer", s.steuer)
 	m.HandleFunc("GET /pruefung", s.pruefung)
+	m.HandleFunc("GET /auswertung", s.auswertung)
 	if s.Beispielbeleg != nil {
 		m.HandleFunc("POST /reisen/{nr}/beispielbeleg", s.beispielbeleg)
 	}
@@ -285,6 +287,10 @@ func antragKacheln(a reise.Antrag, e regeln.Ergebnis, ok bool) []kachel {
 	if len(offen) > 0 {
 		summe.Zusatz = "dazu " + strings.Join(offen, " und ") + " laut Beleg"
 	}
+	tag, nachts := e.Pflichtig("", false)
+	if p := tag + nachts; p > 0 {
+		summe.Zusatz = "davon " + p.String() + " steuerpflichtig"
+	}
 	return []kachel{dauer(e), taggeld(e), nacht, fahrt, summe}
 }
 
@@ -402,12 +408,71 @@ func reiseURL(nr string, beleg int64) string {
 	return u
 }
 
-// belegEingabe hält den Betrag als Text, damit Tippfehler stehen bleiben.
+// belegEingabe hält Beträge als Text, damit Tippfehler stehen bleiben.
 type belegEingabe struct {
-	Art    reise.Art
-	Name   string
+	Art        reise.Art
+	Name       string
+	Datum      string
+	Ausland    bool
+	Positionen []positionEingabe
+}
+
+// positionEingabe ist eine Zeile mit Betrag und Umsatzsteuersatz.
+type positionEingabe struct {
 	Betrag string
-	Steuer int
+	Satz   int    // Promille
+	Steuer string // leer = aus Betrag und Satz herausgerechnet
+}
+
+// positionsZeile ergänzt, was die Vorlage für eine Zeile braucht.
+type positionsZeile struct {
+	positionEingabe
+	Saetze []int
+	Offen  bool
+}
+
+// Zeile baut eine Formularzeile. Ohne Angabe ist sie leer.
+func (n reiseSeite) Zeile(p ...positionEingabe) positionsZeile {
+	z := positionsZeile{Saetze: n.Saetze, Offen: n.Offen}
+	if len(p) > 0 {
+		z.positionEingabe = p[0]
+	}
+	return z
+}
+
+func euro(c regeln.Cent) string { return strings.TrimSuffix(c.String(), " €") }
+
+// neuerBeleg ist die Vorgabe für das leere Formular.
+func neuerBeleg(r reise.Reise) belegEingabe {
+	erste := reise.Arten[0]
+	p := positionEingabe{Satz: erste.Satz}
+	if r.Ausland() {
+		p.Satz = 0
+	}
+	return belegEingabe{Art: erste.Art, Datum: r.Von.Format(time.DateOnly), Ausland: r.Ausland(), Positionen: []positionEingabe{p}}
+}
+
+func eingabeAus(b reise.Beleg, r reise.Reise) belegEingabe {
+	e := belegEingabe{Art: b.Art, Name: b.Name, Datum: cmp.Or(b.Datum, r.Von.Format(time.DateOnly)), Ausland: b.Ausland}
+	for _, p := range b.Positionen {
+		x := positionEingabe{Betrag: euro(p.Brutto), Satz: p.Satz}
+		if p.Abweichung() != 0 {
+			x.Steuer = euro(p.Steuer)
+		}
+		e.Positionen = append(e.Positionen, x)
+	}
+	return e
+}
+
+// steuerSeite ist die steuerliche Übersicht für den Abrechner.
+type steuerSeite struct {
+	reise.Steuer
+	Reise         reise.Reise
+	Hinweise      []string
+	OhneVorsteuer bool // Abzug aus Taggeldern ist für diese Reise nicht eingeschaltet
+	Offen         bool // Angaben lassen sich ändern
+	Version       int
+	Belege        []reise.Beleg // mit österreichischer Umsatzsteuer
 }
 
 type reiseSeite struct {
@@ -424,7 +489,8 @@ type reiseSeite struct {
 	Fehler      string
 	Gewaehlt    *reise.Beleg
 	Eingabe     belegEingabe
-	Arten       any
+	Arten       []reise.Kategorie
+	Steuer      *steuerSeite // nur für Abrechner
 	Saetze      []int
 	Beispiele   bool
 }
@@ -455,9 +521,9 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		Offen:       re.Stand == reise.Genehmigt && reise.DarfBearbeiten(wer, re),
 		Entscheiden: (re.Stand == reise.Beantragt || re.Stand == reise.Eingereicht) && reise.DarfEntscheiden(wer, re),
 		Fehlende:    strings.Join(re.Fehlende(), ", "),
-		Arten:       reise.Arten, Saetze: reise.Steuersaetze, Beispiele: s.Beispielbeleg != nil,
+		Arten:       reise.Arten, Beispiele: s.Beispielbeleg != nil,
 	}
-	if i := len(re.Verlauf) - 1; i >= 0 && re.Verlauf[i].Bemerkung != "" {
+	if i := len(re.Verlauf) - 1; i >= 0 && re.Verlauf[i].Bemerkung != "" && (i == 0 || re.Verlauf[i-1].Nach != re.Verlauf[i].Nach) {
 		e := re.Verlauf[i]
 		n.Zuletzt = &hinweis{e.Person, e.Bemerkung, e.Nach == reise.Abgelehnt}
 	}
@@ -469,10 +535,24 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 	case eingabe != nil:
 		n.Eingabe = *eingabe
 	case n.Gewaehlt != nil:
-		g := n.Gewaehlt
-		n.Eingabe = belegEingabe{g.Art, g.Name, strings.TrimSuffix(g.Betrag.String(), " €"), g.Steuer}
-	case !re.Ausland():
-		n.Eingabe.Steuer = 10
+		n.Eingabe = eingabeAus(*n.Gewaehlt, re)
+	default:
+		n.Eingabe = neuerBeleg(re)
+	}
+	n.Saetze = s.Dienst.Steuersaetze(n.Eingabe.Datum)
+	if reise.DarfEntscheiden(wer, re) {
+		h, err := s.Dienst.Steuerhinweise(r.Context(), wer, re)
+		if err != nil {
+			fehlerseite(w, r, err)
+			return
+		}
+		n.Steuer = &steuerSeite{Steuer: re.Steuer(), Reise: re, Hinweise: h, Version: n.Version,
+			OhneVorsteuer: re.Berechnung.VorsteuerSatz == 0 && !re.Ausland(), Offen: re.Stand == reise.Eingereicht}
+		for _, b := range re.Belege {
+			if b.Umsatzsteuer() > 0 {
+				n.Steuer.Belege = append(n.Steuer.Belege, b)
+			}
+		}
 	}
 	zeige(w, r, status, "reise", re.Ziel, n)
 }
@@ -508,6 +588,9 @@ func reiseKacheln(r reise.Reise) []kachel {
 		summe.Zusatz = "ohne Belege"
 	case reise.Bezahlt:
 		summe.Zusatz = "überwiesen"
+	}
+	if p := r.Steuer().Summe.Pflichtig; p > 0 {
+		summe.Zusatz = "davon " + p.String() + " steuerpflichtig"
 	}
 	return []kachel{dauer(e), taggeld(e), {Name: "Nächtigung und Fahrt", Wert: (e.Naechtigung + e.Fahrt).String(), Zusatz: "pauschal"}, belege, summe}
 }
@@ -555,14 +638,96 @@ func (s *Server) entscheiden(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
 }
 
-func liesBeleg(r *http.Request) (reise.Beleg, belegEingabe, error) {
-	steuer, err := strconv.Atoi(r.PostFormValue("steuer"))
-	if err != nil {
-		steuer = -1 // wird vom Dienst beanstandet
+// steuer speichert die steuerlichen Angaben des Abrechners.
+func (s *Server) steuer(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
+		return
 	}
-	e := belegEingabe{reise.Art(r.PostFormValue("art")), r.PostFormValue("bezeichnung"), r.PostFormValue("betrag"), steuer}
-	c, err := liesBetrag(e.Betrag)
-	return reise.Beleg{Art: e.Art, Name: e.Name, Betrag: c, Steuer: steuer}, e, err
+	a := reise.Steuerangaben{PflichtigAb: r.PostForm.Get("pflichtig_ab"), PflichtigNacht: r.PostForm.Has("pflichtig_nacht"), Abzug: map[int64]*bool{}, Version: version(r)}
+	// Nicht angehakte Belege überträgt der Browser nicht, daher die ganze Liste.
+	for _, x := range r.PostForm["beleg"] {
+		id, _ := strconv.ParseInt(x, 10, 64) // 0 gibt es nie
+		ja := slices.Contains(r.PostForm["abzug"], x)
+		a.Abzug[id] = &ja
+	}
+	nr := r.PathValue("nr")
+	err := s.Dienst.SteuerSpeichern(r.Context(), werFragt(r), nr, a)
+	if ef, ok := errors.AsType[regeln.Eingabefehler](err); ok {
+		s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, "Nicht gespeichert. "+ef.Text)
+		return
+	}
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	http.Redirect(w, r, reiseURL(nr, 0)+"#steuer", http.StatusSeeOther)
+}
+
+type auswertungSeite struct {
+	reise.Auswertung
+	Monat, Vorher, Nachher, Name string
+}
+
+func (s *Server) auswertung(w http.ResponseWriter, r *http.Request) {
+	m, err := time.Parse("2006-01", r.URL.Query().Get("monat"))
+	if err != nil {
+		jetzt := time.Now().In(wien)
+		m = time.Date(jetzt.Year(), jetzt.Month(), 1, 0, 0, 0, 0, time.UTC)
+	}
+	n := auswertungSeite{Monat: m.Format("2006-01"), Vorher: m.AddDate(0, -1, 0).Format("2006-01"), Nachher: m.AddDate(0, 1, 0).Format("2006-01"),
+		Name: fmt.Sprintf("%s %d", monate[m.Month()-1], m.Year())}
+	if n.Auswertung, err = s.Dienst.Auswertung(r.Context(), werFragt(r), n.Monat); err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	zeige(w, r, http.StatusOK, "auswertung", "Auswertung "+n.Name, n)
+}
+
+// liesBeleg übernimmt das Belegformular. Die Eingabe kommt auch bei einem
+// Fehler zurück, damit sie stehen bleibt.
+func liesBeleg(r *http.Request) (reise.Beleg, belegEingabe, error) {
+	if err := r.ParseForm(); err != nil {
+		return reise.Beleg{}, belegEingabe{}, err
+	}
+	f := r.PostForm
+	if r.MultipartForm != nil {
+		f = r.MultipartForm.Value
+	}
+	e := belegEingabe{Art: reise.Art(f.Get("art")), Name: f.Get("bezeichnung"), Datum: f.Get("datum"), Ausland: f.Has("ausland")}
+	b := reise.Beleg{Art: e.Art, Name: e.Name, Datum: e.Datum, Ausland: e.Ausland}
+	var fehler error
+	for i, betrag := range f["betrag"] {
+		x := positionEingabe{Betrag: betrag, Satz: -1} // -1 wird vom Dienst beanstandet
+		if l := f["satz"]; i < len(l) {
+			if n, err := strconv.Atoi(l[i]); err == nil {
+				x.Satz = n
+			}
+		}
+		if l := f["ust"]; i < len(l) {
+			x.Steuer = strings.TrimSpace(l[i])
+		}
+		e.Positionen = append(e.Positionen, x)
+		p := reise.Position{Satz: x.Satz}
+		var err error
+		if p.Brutto, err = regeln.LiesBetrag(x.Betrag); err != nil {
+			fehler = cmp.Or(fehler, err)
+			continue
+		}
+		if x.Steuer != "" && !e.Ausland {
+			if p.Steuer, err = regeln.LiesBetrag(x.Steuer); err != nil {
+				fehler = cmp.Or(fehler, err)
+			}
+		} else if x.Satz > 0 {
+			p.Steuer = regeln.Enthalten(p.Brutto, x.Satz)
+		}
+		b.Positionen = append(b.Positionen, p)
+	}
+	if len(e.Positionen) == 0 {
+		e.Positionen = []positionEingabe{{}}
+	}
+	return b, e, fehler
 }
 
 func (s *Server) belegNeu(w http.ResponseWriter, r *http.Request) {

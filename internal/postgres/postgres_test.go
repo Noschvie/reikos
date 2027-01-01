@@ -29,6 +29,10 @@ func muss(t *testing.T, err error) {
 	}
 }
 
+func position(brutto regeln.Cent, satz int) []reise.Position {
+	return []reise.Position{{Satz: satz, Brutto: brutto, Steuer: regeln.Enthalten(brutto, satz)}}
+}
+
 func antrag() reise.Antrag {
 	return reise.Antrag{Ziel: "Graz", Land: regeln.Inland, Projekt: reise.Projekte[0], Zweck: "Workshop",
 		Von: time.Date(2027, 1, 18, 7, 30, 0, 0, time.UTC), Bis: time.Date(2027, 1, 20, 15, 10, 0, 0, time.UTC),
@@ -71,7 +75,7 @@ func TestAblauf(t *testing.T) {
 	if nr != "R-2027-001" {
 		t.Errorf("Nummer %s", nr)
 	}
-	taxi := reise.Beleg{Art: reise.ArtTaxi, Betrag: 1840, Steuer: 10}
+	taxi := reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(1840, 100)}
 	if _, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, png); !errors.Is(err, reise.ErrStand) {
 		t.Errorf("Beleg vor Genehmigung: %v", err)
 	}
@@ -84,7 +88,7 @@ func TestAblauf(t *testing.T) {
 	if _, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, []byte("<html><script>")); err == nil {
 		t.Error("HTML als Beleg angenommen")
 	}
-	muss(t, d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Name: "Taxi", Betrag: 2000, Steuer: 20}))
+	muss(t, d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Name: "Taxi", Datum: "2027-01-18", Positionen: position(2000, 200)}))
 
 	// Nach dem Neustart muss alles noch da sein.
 	db.Close()
@@ -109,7 +113,7 @@ func TestAblauf(t *testing.T) {
 		_, neu := d.BelegHinzufuegen(ctx, rene, nr, taxi, png)
 		for name, err := range map[string]error{
 			"hinzufügen": neu,
-			"ändern":     d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Betrag: 1}),
+			"ändern":     d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(1, 0)}),
 			"löschen":    d.BelegLoeschen(ctx, rene, nr, id),
 		} {
 			if !errors.Is(err, reise.ErrStand) {
@@ -124,7 +128,7 @@ func TestAblauf(t *testing.T) {
 		t.Errorf("Zurückgeben ohne Bemerkung: %v", err)
 	}
 	muss(t, d.Entscheide(ctx, anna, nr, reise.Zurueckgeben, 3, "Hotelrechnung fehlt"))
-	muss(t, d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Betrag: 2100}))
+	muss(t, d.BelegAendern(ctx, rene, nr, reise.Beleg{ID: id, Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(2100, 0)}))
 	muss(t, d.ReicheEin(ctx, rene, nr, 4))
 	// Anna hat noch die Seite von vor dem Zurückgeben offen.
 	if err := d.Entscheide(ctx, anna, nr, reise.Abschliessen, 3, ""); !errors.Is(err, reise.ErrStand) {
@@ -154,7 +158,7 @@ func TestRechte(t *testing.T) {
 	d := dienst(t, db)
 	rene, fremd := benutzer(t, db, "rene", reise.Reisender), benutzer(t, db, "fremd", reise.Reisender)
 	anna, otto := benutzer(t, db, "anna", reise.Abrechner), benutzer(t, db, "otto", reise.Abrechner)
-	taxi := reise.Beleg{Art: reise.ArtTaxi, Betrag: 100}
+	taxi := reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(100, 0)}
 
 	// neu liefert eine genehmigte oder eingereichte Reise mit einem Beleg.
 	neu := func(wem reise.Benutzer, stand reise.Stand) (string, int64, int) {
@@ -204,6 +208,12 @@ func TestRechte(t *testing.T) {
 		{"ablehnen", reise.Beantragt, entscheide(reise.Ablehnen), nein, unsichtbar, ok},
 		{"zurückgeben", reise.Eingereicht, entscheide(reise.Zurueckgeben), nein, unsichtbar, ok},
 		{"abschließen", reise.Eingereicht, entscheide(reise.Abschliessen), nein, unsichtbar, ok},
+		{"Steuer festlegen", reise.Eingereicht, func(b reise.Benutzer, nr string, _ int64, v int) error {
+			return d.SteuerSpeichern(ctx, b, nr, reise.Steuerangaben{PflichtigAb: "2027-01-19", Version: v})
+		}, nein, unsichtbar, ok},
+		{"Steuer vor dem Einreichen", reise.Genehmigt, func(b reise.Benutzer, nr string, _ int64, v int) error {
+			return d.SteuerSpeichern(ctx, b, nr, reise.Steuerangaben{PflichtigAb: "2027-01-19", Version: v})
+		}, nein, unsichtbar, reise.ErrStand},
 	} {
 		for _, p := range []struct {
 			wer  string
@@ -260,7 +270,7 @@ func TestBelegGehoertZurReise(t *testing.T) {
 		muss(t, err)
 		muss(t, d.Entscheide(ctx, anna, nr[i], reise.Genehmigen, 1, ""))
 	}
-	id, err := d.BelegHinzufuegen(ctx, rene, nr[0], reise.Beleg{Art: reise.ArtTaxi, Betrag: 1}, png)
+	id, err := d.BelegHinzufuegen(ctx, rene, nr[0], reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(1, 0)}, png)
 	muss(t, err)
 	if _, _, err := d.BelegDatei(ctx, rene, nr[1], id); !errors.Is(err, reise.ErrNichtGefunden) {
 		t.Errorf("lesen über andere Reise: %v", err)
@@ -292,6 +302,8 @@ func TestBerechnungBleibtFest(t *testing.T) {
 type anderesRegelwerk struct{}
 
 func (anderesRegelwerk) Laender() []regeln.Land { return nil }
+
+func (anderesRegelwerk) Steuersaetze(string) []int { return nil }
 
 func (anderesRegelwerk) Berechne(regeln.Anfrage) (regeln.Ergebnis, error) {
 	return regeln.Ergebnis{Taggeld: 1}, nil
@@ -343,17 +355,6 @@ func TestPflichtangaben(t *testing.T) {
 	}
 }
 
-func TestUmsatzsteuer(t *testing.T) {
-	for _, f := range []struct {
-		betrag, steuer int
-		soll           regeln.Cent
-	}{{11000, 10, 1000}, {1840, 10, 167}, {12000, 20, 2000}, {999, 0, 0}} {
-		if got := (reise.Beleg{Betrag: regeln.Cent(f.betrag), Steuer: f.steuer}).Umsatzsteuer(); got != f.soll {
-			t.Errorf("%+v: %s", f, got)
-		}
-	}
-}
-
 // Kein Beleg darf nach dem Einreichen noch dazukommen, auch nicht gleichzeitig.
 func TestEinreichenGleichzeitigMitBeleg(t *testing.T) {
 	ctx := context.Background()
@@ -368,7 +369,7 @@ func TestEinreichenGleichzeitigMitBeleg(t *testing.T) {
 		var gespeichert atomic.Int32
 		for range 6 {
 			wg.Go(func() {
-				_, err := d.BelegHinzufuegen(ctx, rene, nr, reise.Beleg{Art: reise.ArtTaxi, Betrag: 100}, png)
+				_, err := d.BelegHinzufuegen(ctx, rene, nr, reise.Beleg{Art: reise.ArtTaxi, Datum: "2027-01-18", Positionen: position(100, 0)}, png)
 				if err == nil {
 					gespeichert.Add(1)
 				} else if !errors.Is(err, reise.ErrStand) {

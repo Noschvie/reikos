@@ -22,7 +22,7 @@ Zwei Testbenutzer sind vorbereitet, beide mit dem Passwort aus `TEST_PASSWORD`:
 | Benutzername | Rechte |
 |---|---|
 | `reisender` | Eigene Reisen anlegen, Belege erfassen, einreichen. Sieht keine fremden Reisen |
-| `abrechner` | Zusätzlich alle Reisen der anderen sehen, genehmigen, ablehnen, prüfen und zurückgeben. Nie die eigenen (Vier-Augen-Prinzip) |
+| `abrechner` | Zusätzlich alle Reisen der anderen sehen, genehmigen, ablehnen, prüfen, steuerlich einstufen und zurückgeben. Nie die eigenen (Vier-Augen-Prinzip) |
 
 Für beide gleichzeitig ein zweites Browserprofil oder ein privates Fenster verwenden. **Zuerst als `reisender` anmelden:** Dabei entstehen drei erfundene Reisen. `BEISPIELE=nein` in der `.env` schaltet das ab.
 
@@ -53,6 +53,20 @@ Als `reisender` eine **Neue Reise** anlegen:
 5. **Weiteren Ort hinzufügen:** Zürich, ab 19.1. um 10:00. Der Balken am Dienstag zeigt zwei Länder, das Taggeld wird geteilt.
 6. Dasselbe am Handy.
 
+### Steuer und Vorsteuer testen
+
+In der `.env` eintragen: `ZAHLUNG_TAGGELD=35,00` und `VORSTEUER_TAGGELD=ja`, danach `docker compose up -d`.
+
+1. **`reisender`:** Neue Reise nach **Graz**, 18.1.2027 um 07:30 bis 23.1.2027 um 15:00, **Bahn**, Nächtigung **Pauschale**, am Dienstag das Mittagessen anhaken. Ergebnis: Pauschalen **277,50 €**, davon **27,50 €** steuerpflichtig.
+2. **`abrechner`:** genehmigen.
+3. **`reisender`:** Beleg hinzufügen, Art **Sonstiges**, 22,00 € zu 10 %. **Weiteren Steuersatz hinzufügen**, 12,00 € zu 20 %. Enthaltene Umsatzsteuer: **4,00 €**.
+4. Zweiter Beleg, Art **Treibstoff**, 60,00 €. Die 10,00 € Umsatzsteuer sind nicht abziehbar. Einreichen.
+5. **`abrechner`:** Unter **Steuer und Vorsteuer** stehen 15,00 € Vorsteuer aus dem Taggeld, 7,73 € aus dem Nächtigungsgeld und 4,00 € aus Belegen. Ein Hinweis meldet die Grenze von 5 Tagen ab 23.1.
+6. Taggeld steuerpflichtig **ab Sa, 23.1.** wählen und speichern: steuerpflichtig **57,50 €**, Vorsteuer aus dem Taggeld **12,27 €**. Der Schritt steht im Verlauf.
+7. **Prüfung abschließen**, dann **Auswertung** öffnen, Jänner 2027.
+
+Danach die beiden Werte in der `.env` zurücksetzen. Die Testreise behält ihre Beträge.
+
 ## Anmeldung
 
 Die Rolle kommt aus den LDAP-Gruppen (`LDAP_GRUPPE_REISENDE`, `LDAP_GRUPPE_ABRECHNER`) und wird bei jeder Anmeldung neu gelesen. Wer in keiner der beiden Gruppen ist, kommt nicht hinein. Konten hängen an der festen Kennung im Verzeichnis (`entryUUID`), nicht an Name oder E-Mail-Adresse. Eine Sitzung gilt 12 Stunden. Nach zehn Fehlversuchen ist ein Benutzername bis zu fünf Minuten gesperrt.
@@ -73,7 +87,7 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 
 | Ordner | Aufgabe |
 |---|---|
-| `internal/regeln` | Taggeld, Nächtigungsgeld, Kilometergeld. Sätze mit Gültigkeitsdatum in `saetze.json` |
+| `internal/regeln` | Taggeld, Nächtigungsgeld, Kilometergeld, Fristen, Umsatzsteuer. Sätze mit Gültigkeitsdatum in `saetze.json` |
 | `internal/reise` | Ablauf, Rechte und Prüfungen, Schnittstelle `Speicher` |
 | `internal/anmeldung` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
 | `internal/postgres` | Speicherung. Migrationen in `schritte/`, sie laufen beim Start |
@@ -91,6 +105,26 @@ Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem A
 
 `TAGGELD_METHODE` in der `.env` legt fest, ob nach Kalendertagen (`kalendertag`, vorbelegt) oder nach 24 Stunden (`24stunden`) gerechnet wird. Die Einstellung gilt nur für neue Reisen. Das Beispiel Wien–Frankfurt mit dem Auto aus den Lohnsteuerrichtlinien (Montag 7:00 bis Dienstag 18:10, Grenze 11:15 und 15:00) ergibt 70,60 € nach Kalendertagen und 67,07 € nach 24 Stunden.
 
+### Steuerpflichtiger Anteil
+
+Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der Rest steuerpflichtig. Verglichen wird je Tag (oder je 24 Stunden) und je Land. Was er zahlt, steht in der `.env` und gilt nur für neue Reisen:
+
+| Einstellung | Bedeutung | Vorgabe |
+|---|---|---|
+| `ZAHLUNG_TAGGELD`, `ZAHLUNG_NAECHTIGUNG` | Betrag je vollem Tag und je Nacht im Inland | leer: steuerfreier Satz |
+| `ZAHLUNG_AUSLAND_PROZENT` | Aufschlag auf alle Auslandssätze | leer: kein Aufschlag |
+| `ZAHLUNG_ESSEN_KUERZEN` | `nein`: Ein gestelltes Essen kürzt die Zahlung nicht, nur die steuerfreie Grenze | `ja` |
+| `VORSTEUER_TAGGELD` | `ja`: Vorsteuer aus Taggeld und Nächtigungsgeld abziehen | `nein` |
+
+**Fristen am selben Einsatzort** rechnet das Programm nicht selbst ein. Es zählt die Tage auf erfassten Reisen derselben Person und weist den Abrechner hin: mehr als 5 Tage durchgehend oder wöchentlich, mehr als 15 Tage im Kalenderjahr, mehr als 183 Tage in 24 Monaten. Nach mehr als sechs Monaten ohne Einsatz beginnt die Zählung neu. Ob die Grenze gilt, hängt von Entfernung und Tätigkeit ab. Der Abrechner legt deshalb fest, ab welchem Tag das Taggeld voll steuerpflichtig ist.
+
+### Umsatzsteuer und Vorsteuer
+
+- **Belege:** mehrere Sätze je Beleg (20, 13, 10 und seit 1.7.2026 4,9 %, dazu 0 %). Der Steuerbetrag wird herausgerechnet und lässt sich korrigieren. Ausländische Belege enthalten keine österreichische Umsatzsteuer.
+- **Kein Abzug als Vorgabe** bei Treibstoff, Maut, Parken, Mietwagen, eigenem Essen und Geschäftsessen. Der Abrechner kann jeden Beleg anders einstufen, etwa bei einem reinen Elektroauto.
+- **Taggeld und Nächtigungsgeld:** 10 % herausgerechnet, nur bei Inlandsreisen und nur aus dem steuerfreien Teil. Vorgabe ist `nein`: Ein zu Unrecht abgezogener Betrag wäre eine Steuernachzahlung, ein nicht abgezogener lässt sich nachholen.
+- **Auswertung:** Summen je Monat über alle geprüften Reisen, für Abrechner. Sie ersetzt keine Buchung.
+
 ### Quellen
 
 | Was | Quelle |
@@ -98,6 +132,11 @@ Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem A
 | Auslandssätze | [Verordnung über die Reisezulagen im Ausland](https://www.ris.bka.gv.at/GeltendeFassung.wxe?Abfrage=Bundesnormen&Gesetzesnummer=20001671), BGBl. II Nr. 434/2001, zuletzt geändert durch BGBl. I Nr. 143/2024. Abgeglichen mit der [Liste der WKO](https://www.wko.at/sbg/entlohnung/auslandsreise-kostensaetze), Stand 1.1.2026 |
 | Inlandssätze | [§ 26 Z 4 EStG 1988](https://ris.bka.gv.at/Dokumente/Bundesnormen/NOR40279890/NOR40279890.html) |
 | Aufteilung, Flug, Essen, Beispiele | [Lohnsteuerrichtlinien 2002, Rz 722 bis 729](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3___2/) (Abdruck im Linde Verlag) |
+| Steuerpflichtiger Teil | Lohnsteuerrichtlinien, Rz 722 und 724, Rechenbeispiele der [WKO](https://www.wko.at/noe/gewerbe-handwerk/bau/taggeld-abgaben.pdf) |
+| Fristen | Lohnsteuerrichtlinien, [Rz 718](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3/) (5 und 15 Tage), Rz 721 (6 Monate) und [Rz 735 bis 740c](https://linda.lindeverlag.at/Dokument/76545_10___5___3/) (§ 3 Abs. 1 Z 16b EStG) |
+| Umsatzsteuersätze | [§ 10 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/10), Fassung ab 1.7.2026 |
+| Vorsteuer aus Pauschalen | [§ 13 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/13), [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/vorsteuer-bei-tages-und-naechtigungsgeldern.html), [WKO](https://www.wko.at/steuern/geschaeftsreisen-unternehmen) |
+| Kein Abzug bei Pkw, Bewirtung | [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/ausnahmen-vom-vorsteuerabzug.html) |
 | Nächtigung, Grenzorte | § 25 und § 25d der Reisegebührenvorschrift. Grenzort: Ortsgrenze höchstens 15 km Luftlinie von der Bundesgrenze |
 
 Abgerufen am 1.1.2027. Ein neuer Satz kommt in `internal/regeln/saetze.json` als weiterer Eintrag mit eigenem Datum `ab` dazu, der alte bleibt stehen.
@@ -111,6 +150,22 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Die Kürzung um 15 € je Essen gilt auch an angebrochenen Tagen voll.
 - Für die 3-Stunden-Grenze zählen mehrere Länder ohne Heimkehr dazwischen zusammen.
 - Als Nacht zählen 22 bis 6 Uhr. Jeder Wechsel des Kalendertags zählt als Nacht.
+- Parken zählt zu den Kosten für Pkw. Die Quellen nennen Garagen und Maut, Parkgebühren aber nicht ausdrücklich.
+- Aus steuerpflichtigem Taggeld wird keine Vorsteuer abgezogen, auch nicht, wenn nur eine Frist überschritten ist.
+- Nach 24 Stunden gerechnet gehört ein Zeitraum zu dem Tag, an dem er beginnt. Ab diesem Tag wirkt eine Frist. Der Inlandsanteil einer Auslandsreise zählt dabei ganz zum ersten Reisetag.
+- Einsatzorte werden nach Land und Schreibweise verglichen, nicht nach politischer Gemeinde. An- und Abreisetage zählen mit.
+
+**Offene Fragen an die Buchhaltung:**
+
+- Wird Vorsteuer aus Taggeld und Nächtigungsgeld abgezogen? Falls ja, auch aus dem Inlandsanteil einer Auslandsreise?
+- Gilt Parken als Pkw-Kosten ohne Abzug?
+- Gibt es reine Elektroautos, bei denen der Abzug zusteht?
+
+**Offene Fragen an die Personalverrechnung:**
+
+- Zahlt der Dienstgeber mehr als die steuerfreien Sätze, oder kürzt er bei gestelltem Essen nicht?
+- Fallen Einsätze beim Kunden unter Außendienst nach § 3 Abs. 1 Z 16b EStG? Dann gelten die Fristen nicht.
+- Wird eigenes Essen gegen Beleg ersetzt, wie wird das Taggeld dann gekürzt?
 
 **Kollektivvertrag:** Gerechnet wird nach dem Steuerrecht, nicht nach einem Kollektivvertrag. Offene Fragen zum [IT-Kollektivvertrag 2026](https://www.gpa.at/content/dam/gpa/downloads/kollektivvertrag/elektro,-it,-telekom/it/2026/Kollektivvertrag_IT_2026.pdf), § 8 Abs. 3:
 
@@ -124,7 +179,9 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Für Länder ohne eigenen Satz in der Verordnung ist keine Reise möglich. Die Verordnung führt noch „Jugoslawien“, aber zum Beispiel nicht Serbien.
 - Ob ein Ort ein Grenzort ist, prüft das Programm nicht.
 - Alle Zeiten sind österreichische Zeit. Die Zeitumstellung bleibt unberücksichtigt.
-- Kein steuerpflichtiger Anteil, keine Vorsteuer aus Taggeldern, keine Jahresgrenze und keine Mitfahrenden beim Kilometergeld.
+- Keine Jahresgrenze und keine Mitfahrenden beim Kilometergeld.
+- Ob ein Beleg alle Merkmale einer Rechnung hat, prüft das Programm nicht. Die Vorsteuer aus Belegen ist daher vorläufig.
+- Belege in Fremdwährung müssen von Hand in Euro umgerechnet werden.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die Adresse für die A1-Bescheinigung wird nur gespeichert, nicht weitergeleitet.
 - Nach dem Absenden ist eine Reise nicht mehr änderbar. Buchen, Auszahlen, Export und Vorschüsse fehlen.

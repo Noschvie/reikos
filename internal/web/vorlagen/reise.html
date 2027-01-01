@@ -13,6 +13,7 @@
 <form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/entscheidung">
 <input type="hidden" name="version" value="{{.Version}}">
 <div class="feld"><label for="bemerkung">Bemerkung (nötig beim {{if .Wartet}}Ablehnen{{else}}Zurückgeben{{end}})</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
+{{if not .Wartet}}{{with .Steuer}}{{with .Hinweise}}<p class="klein"><a href="#steuer">Steuerliche Hinweise ansehen ({{len .}})</a></p>{{end}}{{end}}{{end}}
 <div class="zeile">{{if .Wartet}}<button class="knopf haupt" name="schritt" value="genehmigen">Genehmigen</button><button class="knopf" name="schritt" value="ablehnen">Ablehnen</button>{{else}}<button class="knopf haupt" name="schritt" value="abschliessen">Prüfung abschließen</button><button class="knopf" name="schritt" value="zurueckgeben">Zurückgeben</button>{{end}}</div>
 </form></section>{{end}}
 {{if .Offen}}{{with .Fehlende}}<div class="hinweis"><span><b>Noch kein Beleg:</b> {{.}}. Einreichen geht trotzdem, etwa wenn die Firma direkt bezahlt hat.</span></div>{{end}}{{end}}
@@ -32,7 +33,7 @@
 <section class="karte"><h2>Angaben zum Beleg</h2>
 <form id="beleg" class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}">
 {{template "belegfelder" .}}
-<p class="klein">Enthaltene Umsatzsteuer: {{.Gewaehlt.Umsatzsteuer}}</p>
+<p class="klein">Enthaltene Umsatzsteuer: {{.Gewaehlt.Umsatzsteuer}}{{if and .Gewaehlt.Umsatzsteuer (not .Gewaehlt.Abziehbar)}}, kein Abzug als Vorsteuer{{with .Gewaehlt.OhneAbzug}} ({{.}}){{end}}{{end}}</p>
 </form>
 {{if .Offen}}<div class="zeile"><button class="knopf haupt" form="beleg">Speichern</button><form method="post" action="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/loeschen"><button class="knopf">Beleg löschen</button></form></div>{{end}}
 </section>
@@ -51,6 +52,8 @@
 </div>
 {{end}}
 
+{{with .Steuer}}{{template "steuer" .}}{{end}}
+
 <section class="karte plan"><div class="plankopf"><div><h2>Tagesplan</h2>
 {{with .Route}}<ol class="route klein">{{range .}}<li>{{.}}</li>{{end}}</ol>{{end}}
 {{if eq .Reise.Berechnung.Methode "24stunden"}}<p class="klein">Taggeld nach der 24-Stunden-Methode</p>{{else if .Reise.Berechnung.Methode}}<p class="klein">Taggeld nach Kalendertagen</p>{{else if .Reise.Ausland}}<p class="klein">Aus einer älteren Version, ohne Grenzübertritt gerechnet</p>{{end}}</div></div>
@@ -65,9 +68,36 @@
 
 {{define "belegfelder"}}
 <div class="halb">
-<div class="feld"><label for="art">Art</label><select id="art" name="art" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Arten}}<option value="{{.Art}}"{{if eq .Art $.Eingabe.Art}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+<div class="feld"><label for="art">Art</label><select id="art" name="art" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Arten}}<option value="{{.Art}}" data-satz="{{.Satz}}"{{if eq .Art $.Eingabe.Art}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
 <div class="feld"><label for="bezeichnung">Bezeichnung (optional)</label><input id="bezeichnung" name="bezeichnung" class="eingabe" maxlength="200" value="{{.Eingabe.Name}}"{{if not .Offen}} disabled{{end}}></div>
-<div class="feld"><label for="betrag">Betrag in Euro</label><input id="betrag" name="betrag" class="eingabe" inputmode="decimal" required value="{{.Eingabe.Betrag}}"{{if not .Offen}} disabled{{end}}></div>
-<div class="feld"><label for="steuer">Österreichische Umsatzsteuer</label><select id="steuer" name="steuer" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Saetze}}<option value="{{.}}"{{if eq . $.Eingabe.Steuer}} selected{{end}}>{{.}} %</option>{{end}}</select></div>
+<div class="feld"><label for="datum">Datum laut Beleg</label><input id="datum" name="datum" class="eingabe" type="date" required value="{{.Eingabe.Datum}}"{{if not .Offen}} disabled{{end}}></div>
+<label class="haken"><input type="checkbox" id="ausland" name="ausland" value="ja"{{if .Eingabe.Ausland}} checked{{end}}{{if not .Offen}} disabled{{end}}>Ausländischer Beleg</label>
 </div>
+<div id="positionen">{{range .Eingabe.Positionen}}{{template "position" $.Zeile .}}{{end}}</div>
+{{if .Offen}}<template id="position-leer">{{template "position" .Zeile}}</template>
+<div class="zeile"><button class="knopf" type="button" id="position-neu" hidden>Weiteren Steuersatz hinzufügen</button></div>
+<p class="klein inland-beleg">Steht auf dem Beleg eine andere Umsatzsteuer als errechnet, bitte eintragen. Sonst das Feld leer lassen.</p>{{end}}
 {{end}}
+
+{{define "position"}}<div class="position">
+<label class="feld"><span>Betrag in Euro</span><input name="betrag" class="eingabe" inputmode="decimal" required value="{{.Betrag}}"{{if not .Offen}} disabled{{end}}></label>
+<label class="feld inland-beleg"><span>Umsatzsteuer</span><select name="satz" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Saetze}}<option value="{{.}}"{{if eq . $.Satz}} selected{{end}}>{{prozent .}}</option>{{end}}</select></label>
+<label class="feld inland-beleg"><span>USt in Euro</span><input name="ust" class="eingabe" inputmode="decimal" placeholder="errechnet" value="{{.Steuer}}"{{if not .Offen}} disabled{{end}}></label>
+{{if .Offen}}<button class="knopf entfernen" type="button" hidden>Entfernen</button>{{end}}
+</div>{{end}}
+
+{{define "steuer"}}<section class="karte" id="steuer"><h2>Steuer und Vorsteuer</h2>
+{{template "steuertabelle" .}}
+{{if .OhneVorsteuer}}<p class="klein">Vorsteuer aus Taggeld und Nächtigungsgeld ist für diese Reise nicht eingeschaltet.</p>{{end}}
+{{with .Hinweise}}<div class="hinweis"><div><b>Bitte prüfen</b><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div></div>{{end}}
+{{if .Offen}}<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/steuer">
+<input type="hidden" name="version" value="{{.Version}}">
+<div class="halb">
+<div class="feld"><label for="pflichtig-ab">Taggeld steuerpflichtig</label><select id="pflichtig-ab" name="pflichtig_ab" class="eingabe"><option value="">keine Frist überschritten</option>{{range .Reise.Berechnung.Tage}}<option value="{{.Datum}}"{{if eq .Datum $.Reise.PflichtigAb}} selected{{end}}>ab {{wochentag .Datum}}</option>{{end}}</select></div>
+{{if .Reise.Berechnung.Naechtigung}}<label class="haken"><input type="checkbox" name="pflichtig_nacht" value="ja"{{if .Reise.PflichtigNacht}} checked{{end}}>Auch das Nächtigungsgeld</label>{{end}}
+</div>
+{{with .Belege}}<fieldset class="abzuege"><legend>Umsatzsteuer als Vorsteuer abziehen</legend>{{range .}}<input type="hidden" name="beleg" value="{{.ID}}"><label class="haken"><input type="checkbox" name="abzug" value="{{.ID}}"{{if .Abziehbar}} checked{{end}}>{{.Name}}, {{.Umsatzsteuer}}{{with .OhneAbzug}} <span class="klein">({{.}})</span>{{end}}</label>{{end}}</fieldset>{{end}}
+<div><button class="knopf">Steuerliche Angaben speichern</button></div>
+</form>{{else if .Reise.PflichtigAb}}<p class="klein">Taggeld{{if .Reise.PflichtigNacht}} und Nächtigungsgeld{{end}} steuerpflichtig ab {{wochentag .Reise.PflichtigAb}}</p>{{end}}
+<p class="klein">Verglichen wird nur mit Reisen, die hier erfasst sind.</p>
+</section>{{end}}

@@ -108,7 +108,7 @@ func (s *DB) migriere(ctx context.Context) error {
 }
 
 const spalten = `SELECT r.nummer, r.stand, r.ziel, r.projekt, r.zweck, r.adresse, r.von, r.bis, r.fahrt, r.kilometer, r.naechtigung, r.berechnung,
-	r.land, r.ausreise, r.einreise, r.weitere, b.id, b.name, b.rolle
+	r.land, r.ausreise, r.einreise, r.weitere, coalesce(r.pflichtig_ab::text, ''), r.pflichtig_nacht, b.id, b.name, b.rolle
 	FROM reisen r JOIN benutzer b ON b.id = r.inhaber`
 
 func lies(zeile interface{ Scan(...any) error }) (reise.Reise, error) {
@@ -116,7 +116,7 @@ func lies(zeile interface{ Scan(...any) error }) (reise.Reise, error) {
 	var ber, weitere []byte
 	var aus, ein sql.NullTime
 	err := zeile.Scan(&r.Nummer, &r.Stand, &r.Ziel, &r.Projekt, &r.Zweck, &r.Adresse, &r.Von, &r.Bis, &r.Antrag.Fahrt, &r.Kilometer, &r.Antrag.Naechtigung, &ber,
-		&r.Land, &aus, &ein, &weitere,
+		&r.Land, &aus, &ein, &weitere, &r.PflichtigAb, &r.PflichtigNacht,
 		&r.Inhaber.ID, &r.Inhaber.Name, &r.Inhaber.Rolle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, reise.ErrNichtGefunden
@@ -192,7 +192,7 @@ func (s *DB) verlauf(ctx context.Context, nr string) ([]reise.Eintrag, error) {
 
 // belege liest die Belege einer Reise oder, bei leerer Nummer, aller Reisen.
 func (s *DB) belege(ctx context.Context, nr string) (map[string][]reise.Beleg, error) {
-	zeilen, err := s.db.QueryContext(ctx, `SELECT r.nummer, b.id, b.art, b.name, b.betrag, b.steuer, b.typ
+	zeilen, err := s.db.QueryContext(ctx, `SELECT r.nummer, b.id, b.art, b.name, b.betrag, coalesce(b.datum::text, ''), b.ausland, b.positionen, b.abzug, b.typ
 		FROM belege b JOIN reisen r ON r.id = b.reise WHERE $1 = '' OR r.nummer = $1 ORDER BY b.id`, nr)
 	if err != nil {
 		return nil, err
@@ -202,7 +202,11 @@ func (s *DB) belege(ctx context.Context, nr string) (map[string][]reise.Beleg, e
 	for zeilen.Next() {
 		var n string
 		var b reise.Beleg
-		if err := zeilen.Scan(&n, &b.ID, &b.Art, &b.Name, &b.Betrag, &b.Steuer, &b.Typ); err != nil {
+		var positionen []byte
+		if err := zeilen.Scan(&n, &b.ID, &b.Art, &b.Name, &b.Betrag, &b.Datum, &b.Ausland, &positionen, &b.Abzug, &b.Typ); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(positionen, &b.Positionen); err != nil {
 			return nil, err
 		}
 		m[n] = append(m[n], b)
@@ -272,17 +276,24 @@ func (s *DB) gesperrt(ctx context.Context, nr string, erwartet reise.Stand, f fu
 	})
 }
 
+// unveraendert führt f aus, wenn auch der Verlauf noch so lang ist wie erwartet.
+func (s *DB) unveraendert(ctx context.Context, nr string, erwartet reise.Stand, version int, f func(tx *sql.Tx, id int64) error) error {
+	return s.gesperrt(ctx, nr, erwartet, func(tx *sql.Tx, id int64) error {
+		var ist int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM verlauf WHERE reise = $1", id).Scan(&ist); err != nil {
+			return err
+		}
+		if ist != version {
+			return reise.ErrStand
+		}
+		return f(tx, id)
+	})
+}
+
 // Wechsle ändert den Stand nur, wenn Stand und Verlauf noch so sind wie
 // erwartet, und vermerkt den Schritt.
 func (s *DB) Wechsle(ctx context.Context, nr string, w reise.Wechsel) error {
-	return s.gesperrt(ctx, nr, w.Von, func(tx *sql.Tx, id int64) error {
-		var version int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM verlauf WHERE reise = $1", id).Scan(&version); err != nil {
-			return err
-		}
-		if version != w.Version {
-			return reise.ErrStand
-		}
+	return s.unveraendert(ctx, nr, w.Von, w.Version, func(tx *sql.Tx, id int64) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE reisen SET stand = $1 WHERE id = $2", w.Nach, id); err != nil {
 			return err
 		}
@@ -290,21 +301,45 @@ func (s *DB) Wechsle(ctx context.Context, nr string, w reise.Wechsel) error {
 	})
 }
 
+// SteuerSpeichern hält steuerliche Angaben des Abrechners fest.
+func (s *DB) SteuerSpeichern(ctx context.Context, nr string, erlaubt reise.Stand, a reise.Steuerangaben) error {
+	return s.unveraendert(ctx, nr, erlaubt, a.Version, func(tx *sql.Tx, id int64) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE reisen SET pflichtig_ab = nullif($1, '')::date, pflichtig_nacht = $2 WHERE id = $3", a.PflichtigAb, a.PflichtigNacht, id); err != nil {
+			return err
+		}
+		for beleg, abzug := range a.Abzug {
+			if err := getroffen(tx.ExecContext(ctx, "UPDATE belege SET abzug = $1 WHERE id = $2 AND reise = $3", abzug, beleg, id)); err != nil {
+				return err
+			}
+		}
+		return vermerke(ctx, tx, id, a.Person, erlaubt, a.Vermerk)
+	})
+}
+
 // BelegAnlegen speichert einen Beleg samt Datei.
 func (s *DB) BelegAnlegen(ctx context.Context, nr string, erlaubt reise.Stand, b reise.Beleg, datei []byte) (int64, error) {
+	positionen, err := json.Marshal(b.Positionen)
+	if err != nil {
+		return 0, err
+	}
 	var neu int64
-	err := s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
-		return tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, steuer, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id",
-			id, b.Art, b.Name, b.Betrag, b.Steuer, b.Typ, datei).Scan(&neu)
+	err = s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
+		return tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+			id, b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.Typ, datei).Scan(&neu)
 	})
 	return neu, err
 }
 
 // BelegAendern ändert die Angaben zu einem Beleg.
 func (s *DB) BelegAendern(ctx context.Context, nr string, erlaubt reise.Stand, b reise.Beleg) error {
+	positionen, err := json.Marshal(b.Positionen)
+	if err != nil {
+		return err
+	}
 	return s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
-		return getroffen(tx.ExecContext(ctx, "UPDATE belege SET art = $1, name = $2, betrag = $3, steuer = $4 WHERE id = $5 AND reise = $6",
-			b.Art, b.Name, b.Betrag, b.Steuer, b.ID, id))
+		return getroffen(tx.ExecContext(ctx, `UPDATE belege SET art = $1, name = $2, betrag = $3, datum = $4, ausland = $5, positionen = $6,
+			abzug = CASE WHEN art = $1 AND ausland = $5 THEN abzug END WHERE id = $7 AND reise = $8`,
+			b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.ID, id))
 	})
 }
 

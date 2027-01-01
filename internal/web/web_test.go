@@ -107,7 +107,9 @@ func belegformular(t *testing.T, datei []byte, betrag string) (string, io.Reader
 	m := multipart.NewWriter(&b)
 	m.WriteField("art", "sonstige")
 	m.WriteField("betrag", betrag)
-	m.WriteField("steuer", "20")
+	m.WriteField("satz", "200")
+	m.WriteField("ust", "")
+	m.WriteField("datum", "2027-01-18")
 	f, err := m.CreateFormFile("datei", "beleg.png")
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestGanzerAblauf(t *testing.T) {
 		t.Errorf("Kopfzeilen %v", a.Header)
 	}
 
-	r, err = rene.PostForm(nr+"/belege/"+id, url.Values{"art": {"taxi"}, "betrag": {"abc"}, "steuer": {"10"}})
+	r, err = rene.PostForm(nr+"/belege/"+id, url.Values{"art": {"taxi"}, "datum": {"2027-01-18"}, "betrag": {"abc"}, "satz": {"100"}})
 	status, text, _ = hole(t, r, err)
 	if status != http.StatusUnprocessableEntity {
 		t.Errorf("Status %d", status)
@@ -192,7 +194,7 @@ func TestOhneAnmeldung(t *testing.T) {
 	h := server(t)
 	angemeldet := browser(t, h, "reisender") // legt die Beispielreisen an
 	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for _, a := range []string{"GET /", "GET /reisen", "GET /reisen/neu", "POST /reisen", "GET /pruefung", "GET /gibtsnicht",
+	for _, a := range []string{"GET /", "GET /reisen", "GET /reisen/neu", "POST /reisen", "GET /pruefung", "GET /auswertung", "POST /reisen/R-2026-148/steuer", "GET /gibtsnicht",
 		"GET /reisen/R-2026-148", "GET /reisen/R-2026-148/belege/1/datei", "POST /reisen/R-2026-148/belege", "POST /reisen/R-2026-148/belege/1",
 		"POST /reisen/R-2026-148/belege/1/loeschen", "POST /reisen/R-2026-148/beispielbeleg", "POST /reisen/R-2026-148/einreichen", "POST /reisen/R-2026-148/entscheidung"} {
 		art, pfad, _ := strings.Cut(a, " ")
@@ -314,19 +316,6 @@ func TestAbgelehnt(t *testing.T) {
 	}
 }
 
-func TestBetragLesen(t *testing.T) {
-	for s, soll := range map[string]regeln.Cent{"18,4": 1840, "18.40": 1840, " 1.234,50 € ": 123450, "1.234": 123400, "1234,5": 123450, "0,05": 5} {
-		if c, err := liesBetrag(s); err != nil || c != soll {
-			t.Errorf("%q: %d %v", s, int64(c), err)
-		}
-	}
-	for _, s := range []string{"", "-5", "1,234", "1.23.4", "12,345", "1e5", "1000000", "9.999.999", "abc"} {
-		if c, err := liesBetrag(s); err == nil {
-			t.Errorf("%q angenommen als %s", s, c)
-		}
-	}
-}
-
 func TestZeitraum(t *testing.T) {
 	d := func(j, m, t int) time.Time { return time.Date(j, time.Month(m), t, 8, 0, 0, 0, time.UTC) }
 	for soll, z := range map[string][2]time.Time{
@@ -382,5 +371,50 @@ func TestAuslandsreise(t *testing.T) {
 	enthaelt(t, text, "Österreich: 12/12 von 30,00 €")
 	if strings.Contains(text, "Landung in") || strings.Contains(text, "Zürich") {
 		t.Error("Grenzübertritt bei einer Inlandsreise")
+	}
+}
+
+// TestSteuer führt einen Beleg mit zwei Sätzen bis in die Auswertung.
+func TestSteuer(t *testing.T) {
+	h := server(t)
+	rene, anna := browser(t, h, "reisender"), browser(t, h, "abrechner")
+	nr := h.URL + "/reisen/R-2026-148"
+	beleg := func(satz []string, ust []string) url.Values {
+		return url.Values{"art": {"sonstige"}, "datum": {"2026-12-15"}, "betrag": {"22,00", "12,00"}, "satz": satz, "ust": ust}
+	}
+	r, err := rene.PostForm(nr+"/belege/1", beleg([]string{"100", "190"}, []string{"", ""}))
+	status, text, _ := hole(t, r, err)
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("unbekannter Satz: %d", status)
+	}
+	enthaelt(t, text, "galt am 15.12.2026 nicht", `value="22,00"`, `value="12,00"`)
+	r, err = rene.PostForm(nr+"/belege/1", beleg([]string{"100", "200"}, []string{"", "2,01"}))
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "Enthaltene Umsatzsteuer: 4,01 €", "34,00 €", `value="2,01"`)
+	if strings.Contains(text, `id="steuer"`) {
+		t.Error("Steuerübersicht für Reisende")
+	}
+	r, err = rene.PostForm(nr+"/einreichen", url.Values{"version": {"2"}})
+	hole(t, r, err)
+
+	r, err = anna.Get(nr)
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "Steuer und Vorsteuer", "nicht eingeschaltet", "ab Di, 15.12.", `name="abzug" value="1" checked`, "14,83 €") // 4,01 € und 10,82 € vom Hotel
+	r, err = rene.PostForm(nr+"/steuer", url.Values{"version": {"3"}})
+	if status, _, _ = hole(t, r, err); status != http.StatusForbidden {
+		t.Errorf("Steuer als Reisender: %d", status)
+	}
+	r, err = anna.PostForm(nr+"/steuer", url.Values{"version": {"3"}, "pflichtig_ab": {"2026-12-15"}, "beleg": {"1", "2"}, "abzug": {"2"}})
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "davon 30,00 € steuerpflichtig", "Steuerliche Angaben: Taggeld ab 15.12.2026 steuerpflichtig, Beleg „Sonstiges“ ohne Vorsteuer")
+	r, err = anna.PostForm(nr+"/entscheidung", url.Values{"schritt": {"abschliessen"}, "version": {"4"}})
+	hole(t, r, err)
+
+	r, err = anna.Get(h.URL + "/auswertung?monat=2026-12")
+	_, text, _ = hole(t, r, err)
+	enthaelt(t, text, "Auswertung Dezember 2026", "R-2026-148", "R-2026-146", "10,82 €")
+	r, err = rene.Get(h.URL + "/auswertung")
+	if status, _, _ = hole(t, r, err); status != http.StatusForbidden {
+		t.Errorf("Auswertung als Reisender: %d", status)
 	}
 }

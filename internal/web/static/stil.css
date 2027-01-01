@@ -137,6 +137,18 @@ tbody a:hover{text-decoration:underline}
 .bild img{max-width:100%;height:auto;max-height:70vh;display:block;box-shadow:0 2px 8px rgb(16 24 32/.22)}
 .bild iframe{width:100%;height:420px;border:0;background:#fff}
 
+#positionen{display:flex;flex-direction:column;gap:12px}
+.position{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
+.position .entfernen{grid-column:1/-1;justify-self:start}
+form:has(#ausland:checked) .inland-beleg{display:none}
+.rollen{overflow-x:auto}
+.rollen table{min-width:540px}
+.rollen th[scope=row]{font-weight:400}
+.gesamt th[scope=row],.gesamt td{font-weight:600}
+.hinweis ul{margin:4px 0 0;padding-left:18px}
+.halb>.haken{align-self:end}
+.abzuege{display:flex;flex-direction:column;gap:6px}
+
 .rechts{display:flex;align-items:center;gap:12px;margin-left:auto}
 .verlauf{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
 .verlauf li{display:flex;flex-wrap:wrap;gap:2px 16px;justify-content:space-between;overflow-wrap:anywhere}
