@@ -30,6 +30,10 @@ type merker struct {
 
 func (m *merker) Reise(context.Context, string) (trip.Reise, error) { return m.r, nil }
 
+func (m *merker) Projekte(context.Context) ([]trip.Projekt, error) {
+	return []trip.Projekt{{ID: 1, Nummer: "2041", Name: "Kundenportal"}}, nil
+}
+
 func (m *merker) Anlegen(_ context.Context, r trip.Reise, melde func(string) []trip.Nachricht) (string, error) {
 	m.gemeldet = melde("R-2027-001")
 	m.angelegt = append(m.angelegt, r)
@@ -71,7 +75,7 @@ func zeit(tag, stunde, minute int) time.Time {
 }
 
 func nachGraz() trip.Antrag {
-	return trip.Antrag{Ziel: "Graz", Land: rules.Inland, Projekt: trip.Projekte[0], Zweck: "Workshop",
+	return trip.Antrag{Ziel: "Graz", Land: rules.Inland, Projekt: "2041 Kundenportal", Zweck: "Workshop",
 		Von: zeit(18, 7, 30), Bis: zeit(20, 15, 10), Fahrt: rules.Bahn, Naechtigung: rules.Hotel}
 }
 

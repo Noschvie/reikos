@@ -38,7 +38,7 @@ var (
 		"zeitraum": zeitraum, "wochentag": wochentag, "minuten": minuten,
 		"tag": format("2006-01-02"), "uhr": format("15:04"),
 		"zeitpunkt": func(t time.Time) string { return t.In(wien).Format("2.1.2006, 15:04") },
-		"schritte":  benenne, "kuerzel": kuerzel,
+		"schritte":  benenne, "kuerzel": kuerzel, "anzahl": anzahl,
 		"plan": plan, "kurzzeit": format("2.1., 15:04"),
 		"prozent": trip.Prozent, "eigenefrist": eigeneFrist,
 		"stand": func(s trip.Stand) string { return staende[s] },

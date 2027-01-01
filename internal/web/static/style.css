@@ -134,6 +134,14 @@ tbody a{font-weight:500;text-decoration:none}
 tbody a:hover{text-decoration:underline}
 .zahl{text-align:right;font-variant-numeric:tabular-nums}
 
+/* Projekte */
+.projektneu{display:grid;grid-template-columns:180px minmax(0,1fr) auto;gap:12px;align-items:end}
+.projekte{margin:0;padding:0;list-style:none}
+.projekte li{display:grid;grid-template-columns:150px minmax(0,1fr) 76px 76px 190px;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--ln);overflow-wrap:anywhere}
+.projekte .marker{justify-self:start}
+.umbenennen{display:flex;gap:8px}
+.umbenennen .knopf{flex:none}
+
 /* Belege */
 .belege{display:grid;grid-template-columns:260px minmax(0,1fr) 320px;gap:16px;align-items:start}
 .belege.leer{grid-template-columns:260px minmax(0,1fr)}
@@ -182,6 +190,12 @@ details[open] summary{margin-bottom:12px}
   .laendertag,.anteile{flex-direction:column}
   .etappe{grid-template-columns:minmax(0,1fr);padding-top:12px;border-top:1px solid var(--ln)}
   .tag.achse{display:none}
+  .kopf>div{flex-wrap:wrap;gap:0 12px;padding-top:4px}
+  .kopf nav{order:3;flex:1 0 100%;flex-wrap:wrap}
+  .kopf nav a{flex:none;height:46px}
+  .projekte li{grid-template-columns:minmax(0,1fr) auto auto}
+  .projekte .umbenennen{grid-row:2;grid-column:1/-1}
+  .projekte .zeile{grid-row:3;grid-column:1/-1}
 }
 @media (max-width:720px){
   .knopf,.eingabe,.wahl span{height:44px}
@@ -192,9 +206,6 @@ details[open] summary{margin-bottom:12px}
   .klein,.feld label,.feld legend,label.feld>span,.name{font-size:13.5px}
   h2{font-size:17px}
   .nur-tisch{display:none!important}
-  .kopf>div{flex-wrap:wrap;gap:0 12px;padding-top:4px}
-  .kopf nav{order:3;flex:1 0 100%;flex-wrap:wrap}
-  .kopf nav a{flex:none;height:46px}
   .wername{display:none}
   .nur-handy{display:flex}
   .aktionen{flex-direction:column;gap:10px}
@@ -203,6 +214,7 @@ details[open] summary{margin-bottom:12px}
   .wahl{width:100%}
   .wahl span{padding:0 6px}
   th,td{padding:12px}
+  .projektneu{grid-template-columns:minmax(0,1fr)}
 }
 .seite-form{display:flex;flex-direction:column;gap:16px}
 .plan{gap:0}

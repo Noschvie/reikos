@@ -90,20 +90,17 @@ type Ziel struct {
 	Kilometer int    // Vorschlag für hin und zurück ab Wien, 0 = keiner
 }
 
-// Ziele und Projekte sind Beispieldaten.
-var (
-	Ziele = []Ziel{
-		{"Graz", rules.Inland, 400},
-		{"Linz", rules.Inland, 370},
-		{"Salzburg", rules.Inland, 590},
-		{"München", "DE", 870},
-		{"Berlin", "DE", 0},
-		{"Frankfurt", "DE", 0},
-		{"Zürich", "CH", 0},
-		{"Prag", "CZ", 0},
-	}
-	Projekte = []string{"2041 Kundenportal", "1007 Vertrieb", "1003 Weiterbildung"}
-)
+// Ziele sind Beispieldaten.
+var Ziele = []Ziel{
+	{"Graz", rules.Inland, 400},
+	{"Linz", rules.Inland, 370},
+	{"Salzburg", rules.Inland, 590},
+	{"München", "DE", 870},
+	{"Berlin", "DE", 0},
+	{"Frankfurt", "DE", 0},
+	{"Zürich", "CH", 0},
+	{"Prag", "CZ", 0},
+}
 
 // Etappe ist ein weiterer Ort, an dem die Person auf derselben Reise arbeitet.
 type Etappe struct {
@@ -116,7 +113,7 @@ type Etappe struct {
 type Antrag struct {
 	Ziel        string // Ort
 	Land        string // Schlüssel im Regelwerk
-	Projekt     string
+	Projekt     string // Bezeichnung zum Zeitpunkt des Antrags
 	Zweck       string
 	Adresse     string // nur bei Auslandsreisen, für die A1-Bescheinigung
 	Von, Bis    time.Time
@@ -312,8 +309,19 @@ type Speicher interface {
 	// Anlegen speichert r für r.Inhaber und beginnt den Verlauf. Ist r.Nummer
 	// leer, vergibt es die nächste freie Nummer im Jahr des Reisebeginns.
 	// melde verfasst die E-Mails dazu, sobald die Nummer feststeht, oder ist nil.
+	// Gibt es das Projekt nicht mehr, liefert es wie ReiseAendern ErrKeinProjekt.
 	Anlegen(ctx context.Context, r Reise, melde func(nummer string) []Nachricht) (nummer string, err error)
 	Wechsle(ctx context.Context, nummer string, w Wechsel) error
+
+	// Projekte liefert alle Projekte nach Nummer.
+	Projekte(ctx context.Context) ([]Projekt, error)
+	// ProjektAnlegen liefert ErrVorhanden, wenn es die Nummer schon gibt.
+	// Groß- und Kleinschreibung zählt dabei nicht.
+	ProjektAnlegen(ctx context.Context, p Projekt) error
+	ProjektUmbenennen(ctx context.Context, id int64, name string) error
+	ProjektSperren(ctx context.Context, id int64, gesperrt bool) error
+	// ProjektLoeschen liefert ErrVerwendet, solange eine Reise darauf verweist.
+	ProjektLoeschen(ctx context.Context, id int64) error
 
 	// Abrechner liefert alle mit dieser Rolle, die E-Mails bekommen sollen.
 	Abrechner(ctx context.Context) ([]Benutzer, error)

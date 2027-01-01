@@ -235,6 +235,10 @@ func (s *DB) Anlegen(ctx context.Context, r trip.Reise, melde func(string) []tri
 		return "", err
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
+		projekt, err := projektZu(ctx, tx, r.Projekt)
+		if err != nil {
+			return err
+		}
 		if r.Nummer == "" {
 			// Ohne Sperre bekämen gleichzeitige Anträge dieselbe Nummer.
 			if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock($1)", sperreNummer); err != nil {
@@ -248,10 +252,10 @@ func (s *DB) Anlegen(ctx context.Context, r trip.Reise, melde func(string) []tri
 			r.Nummer = fmt.Sprintf("%s%03d", vorsatz, letzte+1)
 		}
 		var id int64
-		if err := tx.QueryRowContext(ctx, `INSERT INTO reisen (nummer, inhaber, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung, land, ausreise, einreise, weitere)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`, r.Nummer, r.Inhaber.ID, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
+		if err := tx.QueryRowContext(ctx, `INSERT INTO reisen (nummer, inhaber, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung, land, ausreise, einreise, weitere, projekt_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`, r.Nummer, r.Inhaber.ID, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
 			r.Von, r.Bis, r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber),
-			r.Land, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere)).Scan(&id); err != nil {
+			r.Land, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere), projekt).Scan(&id); err != nil {
 			return err
 		}
 		if melde != nil {
@@ -372,12 +376,16 @@ func (s *DB) ReiseAendern(ctx context.Context, r trip.Reise, v trip.Vermerk) err
 		return err
 	}
 	return s.geaendert(ctx, r.Nummer, &v, func(tx *sql.Tx, id int64) error {
-		_, err := tx.ExecContext(ctx, `UPDATE reisen SET von = $1, bis = $2, ausreise = $3, einreise = $4, weitere = $5, fahrt = $6, kilometer = $7,
+		projekt, err := projektZu(ctx, tx, r.Projekt)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE reisen SET von = $1, bis = $2, ausreise = $3, einreise = $4, weitere = $5, fahrt = $6, kilometer = $7,
 			naechtigung = $8, berechnung = $9, pflichtig_ab = nullif($10, '')::date, pflichtig_nacht = $11,
-			ziel = $12, land = $13, projekt = $14, zweck = $15, adresse = $16, stand = $17 WHERE id = $18`,
+			ziel = $12, land = $13, projekt = $14, zweck = $15, adresse = $16, stand = $17, projekt_id = $18 WHERE id = $19`,
 			r.Von, r.Bis, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere), r.Antrag.Fahrt, r.Kilometer,
 			r.Antrag.Naechtigung, string(ber), r.PflichtigAb, r.PflichtigNacht,
-			r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse, cmp.Or(v.Nach, v.Stand), id)
+			r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse, cmp.Or(v.Nach, v.Stand), projekt, id)
 		return err
 	})
 }
