@@ -5,12 +5,12 @@
   --bg:#f4f5f7;--s1:#fff;--s2:#f0f2f4;--s3:#e5e8ec;--ln:#dfe3e7;--ctl:#808a94;--tx:#13171c;--t2:#47525d;
   --ac:oklch(.44 .13 250);--ach:oklch(.38 .13 250);--acb:oklch(.95 .025 250);--acf:oklch(.425 .13 250);--on:#fff;
   --okf:oklch(.42 .1 155);--okb:oklch(.95 .035 155);--waf:oklch(.44 .1 65);--wab:oklch(.96 .045 85);
-  --er:oklch(.58 .19 27);--erf:oklch(.45 .17 27);--erb:oklch(.96 .025 27);color-scheme:light}
+  --l1:oklch(.66 .15 60);--l2:oklch(.55 .17 320);--l3:oklch(.58 .11 170);--er:oklch(.58 .19 27);--erf:oklch(.45 .17 27);--erb:oklch(.96 .025 27);color-scheme:light}
 :root.dunkel{
   --bg:#0d1013;--s1:#14181c;--s2:#1a1f24;--s3:#242a31;--ln:#262c33;--ctl:#68737f;--tx:#e4e7ea;--t2:#a9b2bb;
   --ac:oklch(.715 .12 250);--ach:oklch(.785 .11 250);--acb:oklch(.27 .05 250);--acf:oklch(.8 .1 250);--on:#0b1015;
   --okf:oklch(.8 .13 155);--okb:oklch(.27 .05 155);--waf:oklch(.85 .12 85);--wab:oklch(.29 .05 75);
-  --er:oklch(.68 .18 25);--erf:oklch(.8 .13 25);--erb:oklch(.29 .07 25);color-scheme:dark}
+  --l1:oklch(.78 .14 70);--l2:oklch(.72 .15 320);--l3:oklch(.75 .11 170);--er:oklch(.68 .18 25);--erf:oklch(.8 .13 25);--erb:oklch(.29 .07 25);color-scheme:dark}
 
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -48,7 +48,7 @@ a{color:var(--acf)}
 .knopf.haupt{background:var(--ac);border-color:var(--ac);color:var(--on);font-weight:600}
 .knopf.haupt:hover{background:var(--ach)}
 .feld{display:flex;flex-direction:column;gap:5px}
-.feld label,.feld legend,.name{font-size:12.5px;font-weight:500;color:var(--t2)}
+.feld label,.feld legend,label.feld>span,.name{font-size:12.5px;font-weight:500;color:var(--t2)}
 .eingabe{width:100%;height:34px;padding:0 9px;border:1px solid var(--ctl);border-radius:7px;background:var(--s1);font-size:13.5px}
 .eingabe[type=file]{padding:5px 9px}
 textarea.eingabe{height:auto;padding:7px 9px;resize:vertical}
@@ -80,7 +80,9 @@ textarea.eingabe{height:auto;padding:7px 9px;resize:vertical}
 .wahl span{display:flex;align-items:center;justify-content:center;height:32px;padding:0 10px;border-radius:7px;font-size:13px;font-weight:500;color:var(--t2);white-space:nowrap}
 .wahl input:checked+span{background:var(--s1);color:var(--tx);box-shadow:0 1px 2px rgb(16 24 32/.18)}
 .wahl input:focus-visible+span{outline:2px solid var(--ac);outline-offset:1px}
-form:not(:has(#ziel option[data-ausland]:checked)) .nur-ausland,
+form:not(:has(#land option:not([value=""],[value=AT]):checked)) .nur-ausland,
+form:not(:has(input[name=fahrt][value=flug]:checked)) .bei-flug,
+form:has(input[name=fahrt][value=flug]:checked) .ohne-flug,
 form:not(:has(input[name=fahrt][value=auto]:checked)) .nur-auto{display:none}
 
 /* Tagesplan */
@@ -92,9 +94,24 @@ form:not(:has(input[name=fahrt][value=auto]:checked)) .nur-auto{display:none}
 .tag strong{font-weight:500}
 .tag .betrag{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .balken{display:block;width:100%;height:22px;border-radius:5px;background:var(--s3)}
-.balken rect{fill:var(--ac)}
+.land0{fill:var(--ac);background:var(--ac)}
+.land1{fill:var(--l1);background:var(--l1)}
+.land2{fill:var(--l2);background:var(--l2)}
+.land3{fill:var(--l3);background:var(--l3)}
 .balken path{stroke:var(--ctl);stroke-width:1;vector-effect:non-scaling-stroke}
 .essen{display:flex;flex-wrap:wrap;gap:4px 18px}
+.laendertag,.anteile{grid-column:2/-1;margin:-4px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:2px 18px}
+.laendertag i{display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:3px}
+.zeitraum{display:grid;grid-template-columns:minmax(0,1fr) 52px 84px;gap:4px 18px;align-items:center;padding:12px 0;border-top:1px solid var(--ln)}
+.zeitraum strong{font-weight:500}
+.zeitraum .betrag{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+.zeitraum .anteile{grid-column:1/-1;margin:0}
+.fussnote{padding-top:12px;border-top:1px solid var(--ln)}
+.route{margin:4px 0;padding:0;list-style:none}
+#etappen{display:flex;flex-direction:column;gap:12px}
+#etappen:empty{display:none}
+.etappe{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.hilfe{flex:1 1 240px}
 .haken{display:inline-flex;align-items:center;gap:7px;min-height:32px;font-size:13px;cursor:pointer}
 .haken input{width:16px;height:16px;margin:0;accent-color:var(--ac)}
 
@@ -135,6 +152,10 @@ tbody a:hover{text-decoration:underline}
   .tag .balken{order:3;grid-column:1/-1}
   .tag .mono{order:4;grid-column:1/-1}
   .tag .essen{order:5;grid-column:1/-1}
+  .tag .laendertag{order:6;grid-column:1/-1;margin:0}
+  .tag .anteile{order:7;grid-column:1/-1;margin:0}
+  .laendertag,.anteile{flex-direction:column}
+  .etappe{grid-template-columns:minmax(0,1fr);padding-top:12px;border-top:1px solid var(--ln)}
   .tag.achse{display:none}
 }
 @media (max-width:720px){
@@ -143,7 +164,7 @@ tbody a:hover{text-decoration:underline}
   .eingabe[type=file]{padding-top:9px}
   .eingabe,.knopf{font-size:16px}
   .haken{min-height:44px;font-size:15px}
-  .klein,.feld label,.feld legend,.name{font-size:13.5px}
+  .klein,.feld label,.feld legend,label.feld>span,.name{font-size:13.5px}
   h2{font-size:17px}
   .nur-tisch{display:none!important}
   .kopf>div{flex-wrap:wrap;gap:0 12px;padding-top:4px}

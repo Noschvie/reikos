@@ -13,7 +13,7 @@ schalter.addEventListener('click', () => {
 
 const antrag = document.getElementById('antrag');
 if (antrag) {
-  const ziel = document.getElementById('ziel');
+  const vorschlaege = [...document.getElementById('orte').options];
   const km = document.getElementById('kilometer');
   let laufend;
   let warte;
@@ -48,10 +48,58 @@ if (antrag) {
     if (aktiv && document.activeElement?.id !== aktiv) document.getElementById(aktiv)?.focus();
   };
 
-  ziel.addEventListener('change', () => { km.value = ziel.selectedOptions[0].dataset.km; });
-  antrag.addEventListener('input', () => {
+  const etappen = document.getElementById('etappen');
+  const neuLaden = () => {
     laufend?.abort();
     clearTimeout(warte);
     warte = setTimeout(lade, 150);
+  };
+
+  // Bekannte Orte bestimmen Land und Kilometer. Bei einem anderen Ort werden
+  // übernommene Vorschläge geleert, damit kein falsches Land stehen bleibt.
+  let letzteKm = km.value;
+  const uebernimm = (ort) => {
+    const land = (ort.closest('.etappe') ?? antrag).querySelector('select.land');
+    const treffer = vorschlaege.find((o) => o.value.toLowerCase() === ort.value.trim().toLowerCase());
+    if (treffer) land.value = treffer.dataset.land;
+    else if (land.dataset.vorschlag === land.value) land.value = '';
+    land.dataset.vorschlag = treffer ? land.value : '-';
+    if (ort.id !== 'ziel') return;
+    if (treffer?.dataset.km) km.value = treffer.dataset.km;
+    else if (km.value === letzteKm) km.value = '';
+    letzteKm = treffer?.dataset.km ?? '-';
+  };
+  for (const ort of antrag.querySelectorAll('.ort')) {
+    const land = (ort.closest('.etappe') ?? antrag).querySelector('select.land');
+    if (vorschlaege.some((o) => o.value === ort.value && o.dataset.land === land.value)) land.dataset.vorschlag = land.value;
+  }
+
+  // Die Grenztage wandern mit, solange sie am Rand der Reise liegen.
+  for (const [rand, grenze] of [['von-tag', 'ausreise-tag'], ['bis-tag', 'einreise-tag']]) {
+    const r = document.getElementById(rand);
+    const g = document.getElementById(grenze);
+    let vorher = r.value;
+    r.addEventListener('input', () => {
+      if (g.value === vorher) g.value = r.value;
+      vorher = r.value;
+    });
+  }
+
+  document.getElementById('etappe-neu').addEventListener('click', () => {
+    etappen.append(document.getElementById('etappe-leer').content.cloneNode(true));
+    const neu = etappen.lastElementChild;
+    neu.querySelector('input[type=date]').value = document.getElementById('ausreise-tag').value;
+    neu.querySelector('.ort').focus();
+    neuLaden();
+  });
+  etappen.addEventListener('click', (e) => {
+    if (!e.target.closest('.entfernen')) return;
+    e.target.closest('.etappe').remove();
+    document.getElementById('etappe-neu').focus();
+    neuLaden();
+  });
+  antrag.addEventListener('input', (e) => {
+    if (e.target.matches('.ort')) uebernimm(e.target);
+    neuLaden();
   });
 }

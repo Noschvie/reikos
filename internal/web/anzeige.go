@@ -36,6 +36,7 @@ var (
 		"tag": format("2006-01-02"), "uhr": format("15:04"),
 		"zeitpunkt": func(t time.Time) string { return t.In(wien).Format("2.1.2006, 15:04") },
 		"schritte":  benenne, "kuerzel": kuerzel,
+		"plan": plan, "kurzzeit": format("2.1., 15:04"),
 		"stand": func(s reise.Stand) string { return staende[s] },
 	}
 )
@@ -135,4 +136,38 @@ func kuerzel(name string) string {
 		k += string([]rune(teile[len(teile)-1])[:1])
 	}
 	return strings.ToUpper(k)
+}
+
+// planTeil ist ein Stück im Balken. Farbe ist die Klasse im Stylesheet.
+type planTeil struct {
+	regeln.Teil
+	Farbe string
+}
+
+type planTag struct {
+	regeln.Tag
+	Stuecke []planTeil
+	Ausland bool // an diesem Tag war die Person auch im Ausland
+}
+
+// plan bereitet den Tagesplan auf: Inland hat immer dieselbe Farbe, andere
+// Länder wechseln in der Reihenfolge ab, in der sie vorkommen.
+func plan(e regeln.Ergebnis) []planTag {
+	farben := map[string]string{regeln.Inland: "land0"}
+	var l []planTag
+	for _, t := range e.Tage {
+		p := planTag{Tag: t}
+		for _, x := range t.Teile {
+			if farben[x.Land] == "" {
+				farben[x.Land] = fmt.Sprintf("land%d", (len(farben)-1)%3+1)
+			}
+			p.Stuecke = append(p.Stuecke, planTeil{x, farben[x.Land]})
+			p.Ausland = p.Ausland || x.Land != regeln.Inland
+		}
+		if len(t.Teile) == 0 { // Reise aus einer älteren Version
+			p.Stuecke = []planTeil{{regeln.Teil{Name: "Unterwegs", VonMin: t.VonMin, BisMin: t.BisMin}, "land0"}}
+		}
+		l = append(l, p)
+	}
+	return l
 }

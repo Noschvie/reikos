@@ -2,9 +2,11 @@ package reise
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Noschvie/reikos/internal/regeln"
@@ -22,31 +24,68 @@ func NeuerDienst(r regeln.Regelwerk, s Speicher) *Dienst { return &Dienst{r, s} 
 
 func fehler(text string) error { return regeln.Eingabefehler{Text: text} }
 
-// FindeZiel sucht ein Ziel nach seinem Ort.
-func FindeZiel(ort string) (Ziel, bool) {
-	i := slices.IndexFunc(Ziele, func(z Ziel) bool { return z.Ort == ort })
-	if i < 0 {
-		return Ziel{}, false
+const maxEtappen = 10
+
+// Laender liefert die auswählbaren Länder, das Inland zuerst.
+func (d *Dienst) Laender() []regeln.Land { return d.regeln.Laender() }
+
+// Landname liefert die Bezeichnung zu einem Schlüssel.
+func (d *Dienst) Landname(schluessel string) string {
+	for _, l := range d.Laender() {
+		if l.Schluessel == schluessel {
+			return l.Name
+		}
 	}
-	return Ziele[i], true
+	return schluessel
 }
 
 // Berechne rechnet einen Antrag durch, ohne ihn zu speichern.
 func (d *Dienst) Berechne(a Antrag) (regeln.Ergebnis, error) {
-	z, ok := FindeZiel(a.Ziel)
-	if !ok {
-		return regeln.Ergebnis{}, fehler("Bitte einen Zielort auswählen.")
-	}
-	if !slices.Contains([]regeln.Fahrt{regeln.Bahn, regeln.Privatauto, regeln.Dienstwagen}, a.Fahrt) {
+	if !slices.Contains([]regeln.Fahrt{regeln.Bahn, regeln.Flug, regeln.Privatauto, regeln.Dienstwagen}, a.Fahrt) {
 		return regeln.Ergebnis{}, fehler("Bitte ein Verkehrsmittel auswählen.")
 	}
 	if !slices.Contains([]regeln.Naechtigung{regeln.Hotel, regeln.Pauschale, regeln.Gestellt}, a.Naechtigung) {
 		return regeln.Ergebnis{}, fehler("Bitte die Art der Nächtigung auswählen.")
 	}
+	r, err := route(a)
+	if err != nil {
+		return regeln.Ergebnis{}, err
+	}
 	return d.regeln.Berechne(regeln.Anfrage{
-		Land: z.Land, Von: a.Von, Bis: a.Bis, Essen: a.Essen,
+		Von: a.Von, Bis: a.Bis, Route: r, Essen: a.Essen,
 		Naechtigung: a.Naechtigung, Fahrt: a.Fahrt, Kilometer: a.Kilometer,
 	})
+}
+
+// route macht aus den Angaben zur Auslandsreise die Länderwechsel.
+func route(a Antrag) ([]regeln.Halt, error) {
+	if a.Land == "" {
+		return nil, fehler("Bitte das Land auswählen.")
+	}
+	if !a.Ausland() {
+		return nil, nil
+	}
+	hin, zurueck := "den Grenzübertritt bei der Ausreise", "den Grenzübertritt bei der Einreise"
+	if a.Fahrt == regeln.Flug {
+		hin, zurueck = "den Abflug in Österreich", "die Landung in Österreich"
+	}
+	if a.Ausreise.IsZero() {
+		return nil, fehler("Bitte Datum und Uhrzeit für " + hin + " angeben.")
+	}
+	if a.Einreise.IsZero() {
+		return nil, fehler("Bitte Datum und Uhrzeit für " + zurueck + " angeben.")
+	}
+	if len(a.Weitere) > maxEtappen {
+		return nil, fehler(fmt.Sprintf("Höchstens %d weitere Orte sind möglich.", maxEtappen))
+	}
+	r := []regeln.Halt{{Ab: a.Ausreise, Land: a.Land}}
+	for _, e := range a.Weitere {
+		if e.Ab.IsZero() || e.Land == "" {
+			return nil, fehler("Bitte bei jedem weiteren Ort Land, Datum und Uhrzeit angeben.")
+		}
+		r = append(r, regeln.Halt{Ab: e.Ab, Land: e.Land})
+	}
+	return append(r, regeln.Halt{Ab: a.Einreise, Land: regeln.Inland}), nil
 }
 
 // Beantrage prüft und speichert eine neue Reise. Die Berechnung wird mit
@@ -56,20 +95,28 @@ func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, e
 	if err != nil {
 		return "", err
 	}
-	a.Zweck, a.Adresse = strings.TrimSpace(a.Zweck), strings.TrimSpace(a.Adresse)
-	z, _ := FindeZiel(a.Ziel)
+	a.Zweck, a.Adresse, a.Ziel = strings.TrimSpace(a.Zweck), strings.TrimSpace(a.Adresse), strings.TrimSpace(a.Ziel)
+	a.Weitere = slices.Clone(a.Weitere)
+	for i := range a.Weitere {
+		w := &a.Weitere[i]
+		if w.Ort = strings.TrimSpace(w.Ort); a.Ausland() && (w.Ort == "" || zuLang(w.Ort)) {
+			return "", fehler("Bitte jeden weiteren Ort benennen, mit höchstens 200 Zeichen.")
+		}
+	}
 	switch {
+	case a.Ziel == "" || zuLang(a.Ziel):
+		return "", fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
 	case !slices.Contains(Projekte, a.Projekt):
 		return "", fehler("Bitte ein Projekt auswählen.")
 	case a.Zweck == "":
 		return "", fehler("Bitte den Reisezweck angeben.")
 	case zuLang(a.Zweck) || zuLang(a.Adresse):
 		return "", fehler("Reisezweck und Adresse dürfen höchstens 200 Zeichen haben.")
-	case z.Ausland() && a.Adresse == "":
+	case a.Ausland() && a.Adresse == "":
 		return "", fehler("Bitte Name und Adresse am Zielort angeben.")
 	}
-	if !z.Ausland() {
-		a.Adresse = ""
+	if !a.Ausland() {
+		a.Adresse, a.Ausreise, a.Einreise, a.Weitere = "", time.Time{}, time.Time{}, nil
 	}
 	if a.Fahrt != regeln.Privatauto {
 		a.Kilometer = 0

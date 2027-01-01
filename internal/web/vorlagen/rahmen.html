@@ -23,10 +23,20 @@
 </div>
 </div></header>
 <main class="seite">{{template "inhalt" .Inhalt}}</main>
-<footer class="fuss"><p class="klein">Prototyp, nur für Testdaten. Auslandsreisen werden ohne Grenzübertritt gerechnet. Freie Software unter der AGPL-3.0, <a href="https://github.com/Noschvie/reikos">Quellcode</a>.</p></footer>
+<footer class="fuss"><p class="klein">Prototyp, nur für Testdaten. Freie Software unter der AGPL-3.0, <a href="https://github.com/Noschvie/reikos">Quellcode</a>.</p></footer>
 </body>
 </html>{{end}}
 
 {{define "fehler"}}{{with .}}<div class="hinweis fehler" role="alert"><span>{{.}}</span></div>{{end}}{{end}}
 
-{{define "balken"}}<svg class="balken" viewBox="0 0 1440 22" preserveAspectRatio="none" role="img" aria-label="Unterwegs von {{minuten .VonMin}} bis {{minuten .BisMin}}"><rect x="{{.VonMin}}" width="{{.Dauer}}" height="22"/><path d="M360 0V22M720 0V22M1080 0V22"/></svg>{{end}}
+{{define "balken"}}<svg class="balken" viewBox="0 0 1440 22" preserveAspectRatio="none" role="img" aria-label="{{range $i, $t := .Stuecke}}{{if $i}}, {{end}}{{$t.Name}} von {{minuten $t.VonMin}} bis {{minuten $t.BisMin}}{{end}}">{{range .Stuecke}}<rect class="{{.Farbe}}" x="{{.VonMin}}" width="{{.Dauer}}" height="22"/>{{end}}<path d="M360 0V22M720 0V22M1080 0V22"/></svg>{{end}}
+
+{{define "laendertag"}}{{if .Ausland}}<ul class="laendertag klein">{{range .Stuecke}}<li><i class="{{.Farbe}}"></i>{{.Name}} {{minuten .VonMin}} bis {{minuten .BisMin}}</li>{{end}}</ul>{{end}}
+{{with .Anteile}}{{template "anteile" .}}{{end}}{{end}}
+
+{{define "anteile"}}<ul class="anteile klein">{{range .}}<li>{{.Name}}: {{.Zwoelftel}}/12 von {{.Satz}}{{if .Abzug}}, minus {{.Abzug}} für Essen{{end}} = {{.Betrag}}</li>{{end}}</ul>{{end}}
+
+{{define "zusatz"}}{{range .Zeitraeume}}<div class="zeitraum"><strong>{{if .Rest}}Inlandsanteil der Reise{{else}}{{kurzzeit .Von}} bis {{kurzzeit .Bis}}{{end}}</strong><div class="mono">{{.Zwoelftel}}/12</div><div class="betrag">{{.Betrag}}</div>{{template "anteile" .Anteile}}</div>
+{{end}}{{range .Hinweise}}<p class="klein fussnote">{{.}}</p>{{end}}{{end}}
+
+{{define "naechte"}}{{if .Nachtliste}}<p class="klein fussnote">Nächtigungsgeld: {{range $i, $n := .Nachtliste}}{{if $i}}; {{end}}Nacht auf {{wochentag $n.Datum}}: {{$n.Name}}, {{$n.Satz}}{{end}}</p>{{end}}{{end}}

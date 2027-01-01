@@ -35,13 +35,14 @@ func Fuelle(ctx context.Context, d *reise.Dienst, s Speicher, wer reise.Benutzer
 		return time.Date(jahr, monat, tag, std, min, 0, 0, time.UTC)
 	}
 	for _, r := range []reise.Reise{
-		{Nummer: "R-2026-146", Stand: reise.Bezahlt, Antrag: reise.Antrag{Ziel: "Linz", Projekt: "2041 Kundenportal", Zweck: "Abnahme vor Ort",
+		{Nummer: "R-2026-146", Stand: reise.Bezahlt, Antrag: reise.Antrag{Ziel: "Linz", Land: regeln.Inland, Projekt: "2041 Kundenportal", Zweck: "Abnahme vor Ort",
 			Von: zeit(12, 9, 8, 0, 2026), Bis: zeit(12, 9, 17, 30, 2026), Fahrt: regeln.Privatauto, Kilometer: 370, Naechtigung: regeln.Hotel}},
-		{Nummer: "R-2026-148", Stand: reise.Genehmigt, Antrag: reise.Antrag{Ziel: "Salzburg", Projekt: "1003 Weiterbildung", Zweck: "Schulung",
+		{Nummer: "R-2026-148", Stand: reise.Genehmigt, Antrag: reise.Antrag{Ziel: "Salzburg", Land: regeln.Inland, Projekt: "1003 Weiterbildung", Zweck: "Schulung",
 			Von: zeit(12, 14, 6, 50, 2026), Bis: zeit(12, 15, 18, 20, 2026), Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel}},
-		{Nummer: "R-2027-002", Stand: reise.Beantragt, Antrag: reise.Antrag{Ziel: "München", Projekt: "1007 Vertrieb", Zweck: "Partnertreffen",
+		{Nummer: "R-2027-002", Stand: reise.Beantragt, Antrag: reise.Antrag{Ziel: "München", Land: "DE", Projekt: "1007 Vertrieb", Zweck: "Partnertreffen",
 			Adresse: "Muster GmbH, Beispielstraße 1, München",
-			Von:     zeit(1, 25, 7, 30, 2027), Bis: zeit(1, 27, 15, 10, 2027), Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel}},
+			Von:     zeit(1, 25, 7, 30, 2027), Bis: zeit(1, 27, 15, 10, 2027),
+			Ausreise: zeit(1, 25, 10, 20, 2027), Einreise: zeit(1, 27, 12, 15, 2027), Fahrt: regeln.Bahn, Naechtigung: regeln.Hotel}},
 	} {
 		if r.Berechnung, err = d.Berechne(r.Antrag); err != nil {
 			return err
@@ -72,7 +73,7 @@ func Taxi(ctx context.Context, d *reise.Dienst, wer reise.Benutzer, nummer strin
 		return 0, err
 	}
 	b := reise.Beleg{Art: reise.ArtTaxi, Name: "Taxi zum Kunden", Betrag: 1840, Steuer: 10}
-	if z, _ := reise.FindeZiel(r.Ziel); z.Ausland() {
+	if r.Ausland() {
 		b.Steuer = 0
 	}
 	return beleg(ctx, d, wer, nummer, "taxi.png", b)

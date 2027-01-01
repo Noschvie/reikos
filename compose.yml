@@ -12,6 +12,7 @@ services:
     user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
     environment:
       BEISPIELE: "${BEISPIELE:-ja}"
+      TAGGELD_METHODE: "${TAGGELD_METHODE:-kalendertag}"
       TMPDIR: /tmp
       PGHOST: db
       PGUSER: reikos
