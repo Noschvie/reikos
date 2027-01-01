@@ -38,12 +38,12 @@ func (m *merker) Wechsle(_ context.Context, _ string, w trip.Wechsel) error {
 	return nil
 }
 
-func (m *merker) BelegAnlegen(_ context.Context, _ string, _ trip.Stand, b trip.Beleg, _ []byte) (int64, error) {
+func (m *merker) BelegAnlegen(_ context.Context, _ string, _ trip.Vermerk, b trip.Beleg, _ []byte) (int64, error) {
 	m.belege = append(m.belege, b)
 	return 1, nil
 }
 
-func (m *merker) BelegAendern(_ context.Context, _ string, _ trip.Stand, b trip.Beleg) error {
+func (m *merker) BelegAendern(_ context.Context, _ string, _ trip.Vermerk, b trip.Beleg) error {
 	m.belege = append(m.belege, b)
 	return nil
 }
@@ -59,7 +59,7 @@ func neu(t *testing.T) (*trip.Dienst, *merker) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := &merker{r: trip.Reise{Inhaber: rene, Stand: trip.Genehmigt, Antrag: nachGraz()}}
+	m := &merker{r: trip.Reise{Inhaber: rene, Stand: trip.Genehmigt, Antrag: nachGraz(), Belege: []trip.Beleg{taxi()}}}
 	return trip.NeuerDienst(o, m), m
 }
 

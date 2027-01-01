@@ -82,7 +82,7 @@ func TestAblauf(t *testing.T) {
 	if _, err := d.BelegHinzufuegen(ctx, rene, nr, taxi, png); !errors.Is(err, trip.ErrStand) {
 		t.Errorf("Beleg vor Genehmigung: %v", err)
 	}
-	if err := d.ReicheEin(ctx, rene, nr, 1); !errors.Is(err, trip.ErrStand) {
+	if err := d.ReicheEin(ctx, rene, nr, 1, ""); !errors.Is(err, trip.ErrStand) {
 		t.Errorf("Einreichen vor Genehmigung: %v", err)
 	}
 	muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""))
@@ -124,7 +124,7 @@ func TestAblauf(t *testing.T) {
 			}
 		}
 	}
-	muss(t, d.ReicheEin(ctx, rene, nr, 2))
+	muss(t, d.ReicheEin(ctx, rene, nr, 2, ""))
 	gesperrt("nach dem Einreichen")
 	var ef rules.Eingabefehler
 	if err := d.Entscheide(ctx, anna, nr, trip.Zurueckgeben, 3, " "); !errors.As(err, &ef) {
@@ -132,12 +132,12 @@ func TestAblauf(t *testing.T) {
 	}
 	muss(t, d.Entscheide(ctx, anna, nr, trip.Zurueckgeben, 3, "Hotelrechnung fehlt"))
 	muss(t, d.BelegAendern(ctx, rene, nr, trip.Beleg{ID: id, Art: trip.ArtTaxi, Datum: "2027-01-18", Positionen: position(2100, 0)}))
-	muss(t, d.ReicheEin(ctx, rene, nr, 4))
+	muss(t, d.ReicheEin(ctx, rene, nr, 5, ""))
 	// Anna hat noch die Seite von vor dem Zurückgeben offen.
 	if err := d.Entscheide(ctx, anna, nr, trip.Abschliessen, 3, ""); !errors.Is(err, trip.ErrStand) {
 		t.Errorf("Abschließen mit veralteter Seite: %v", err)
 	}
-	muss(t, d.Entscheide(ctx, anna, nr, trip.Abschliessen, 5, ""))
+	muss(t, d.Entscheide(ctx, anna, nr, trip.Abschliessen, 6, ""))
 	gesperrt("nach der Prüfung")
 
 	r, err = d.Reise(ctx, rene, nr)
@@ -146,7 +146,7 @@ func TestAblauf(t *testing.T) {
 	for _, e := range r.Verlauf {
 		verlauf = append(verlauf, e.Person+" "+string(e.Nach))
 	}
-	if soll := []string{"rene beantragt", "anna genehmigt", "rene eingereicht", "anna genehmigt", "rene eingereicht", "anna geprueft"}; !reflect.DeepEqual(verlauf, soll) {
+	if soll := []string{"rene beantragt", "anna genehmigt", "rene eingereicht", "anna genehmigt", "rene genehmigt", "rene eingereicht", "anna geprueft"}; !reflect.DeepEqual(verlauf, soll) {
 		t.Errorf("Verlauf %v", verlauf)
 	}
 	if r.Verlauf[3].Bemerkung != "Hotelrechnung fehlt" {
@@ -177,7 +177,7 @@ func TestRechte(t *testing.T) {
 		if stand == trip.Genehmigt {
 			return nr, id, 2
 		}
-		muss(t, d.ReicheEin(ctx, wem, nr, 2))
+		muss(t, d.ReicheEin(ctx, wem, nr, 2, ""))
 		return nr, id, 3
 	}
 	entscheide := func(e trip.Entscheidung) func(trip.Benutzer, string, int64, int) error {
@@ -206,7 +206,7 @@ func TestRechte(t *testing.T) {
 			return d.BelegAendern(ctx, b, nr, x)
 		}, ok, unsichtbar, nein},
 		{"Beleg löschen", trip.Genehmigt, func(b trip.Benutzer, nr string, id int64, _ int) error { return d.BelegLoeschen(ctx, b, nr, id) }, ok, unsichtbar, nein},
-		{"einreichen", trip.Genehmigt, func(b trip.Benutzer, nr string, _ int64, v int) error { return d.ReicheEin(ctx, b, nr, v) }, ok, unsichtbar, nein},
+		{"einreichen", trip.Genehmigt, func(b trip.Benutzer, nr string, _ int64, v int) error { return d.ReicheEin(ctx, b, nr, v, "") }, ok, unsichtbar, nein},
 		{"genehmigen", trip.Beantragt, entscheide(trip.Genehmigen), nein, unsichtbar, ok},
 		{"ablehnen", trip.Beantragt, entscheide(trip.Ablehnen), nein, unsichtbar, ok},
 		{"zurückgeben", trip.Eingereicht, entscheide(trip.Zurueckgeben), nein, unsichtbar, ok},
@@ -293,7 +293,7 @@ func TestBerechnungBleibtFest(t *testing.T) {
 	muss(t, err)
 	d := trip.NeuerDienst(anderesRegelwerk{}, db)
 	muss(t, d.Entscheide(ctx, anna, nr, trip.Genehmigen, 1, ""))
-	muss(t, d.ReicheEin(ctx, rene, nr, 2))
+	muss(t, d.ReicheEin(ctx, rene, nr, 2, ""))
 	muss(t, d.Entscheide(ctx, anna, nr, trip.Abschliessen, 3, ""))
 	r, err := d.Reise(ctx, rene, nr)
 	muss(t, err)
@@ -380,7 +380,7 @@ func TestEinreichenGleichzeitigMitBeleg(t *testing.T) {
 				}
 			})
 		}
-		muss(t, d.ReicheEin(ctx, rene, nr, 2))
+		muss(t, d.ReicheEin(ctx, rene, nr, 2, ""))
 		beim, err := d.Reise(ctx, rene, nr)
 		muss(t, err)
 		wg.Wait()

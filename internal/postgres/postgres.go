@@ -161,22 +161,24 @@ func (s *DB) Reisen(ctx context.Context) ([]trip.Reise, error) {
 
 // Reise liefert eine Reise samt Belegen und Verlauf.
 func (s *DB) Reise(ctx context.Context, nr string) (trip.Reise, error) {
+	// Den Verlauf zuerst: Ändert sich danach etwas, ist die Version veraltet
+	// und eine Entscheidung auf dieser Grundlage wird abgelehnt.
+	v, err := s.verlauf(ctx, nr)
+	if err != nil {
+		return trip.Reise{}, err
+	}
 	r, err := lies(s.db.QueryRowContext(ctx, spalten+" WHERE r.nummer = $1", nr))
 	if err != nil {
 		return r, err
 	}
-	// Den Verlauf zuerst: Ändert sich danach etwas, ist die Version veraltet
-	// und eine Entscheidung auf dieser Grundlage wird abgelehnt.
-	if r.Verlauf, err = s.verlauf(ctx, nr); err != nil {
-		return r, err
-	}
+	r.Verlauf = v
 	b, err := s.belege(ctx, nr)
 	r.Belege = b[nr]
 	return r, err
 }
 
 func (s *DB) verlauf(ctx context.Context, nr string) ([]trip.Eintrag, error) {
-	zeilen, err := s.db.QueryContext(ctx, `SELECT v.zeit, b.name, v.nach, v.bemerkung FROM verlauf v
+	zeilen, err := s.db.QueryContext(ctx, `SELECT v.zeit, b.name, v.nach, v.bemerkung, v.aenderungen FROM verlauf v
 		JOIN reisen r ON r.id = v.reise JOIN benutzer b ON b.id = v.benutzer WHERE r.nummer = $1 ORDER BY v.id`, nr)
 	if err != nil {
 		return nil, err
@@ -185,7 +187,11 @@ func (s *DB) verlauf(ctx context.Context, nr string) ([]trip.Eintrag, error) {
 	var l []trip.Eintrag
 	for zeilen.Next() {
 		var e trip.Eintrag
-		if err := zeilen.Scan(&e.Zeit, &e.Person, &e.Nach, &e.Bemerkung); err != nil {
+		var aenderungen []byte
+		if err := zeilen.Scan(&e.Zeit, &e.Person, &e.Nach, &e.Bemerkung, &aenderungen); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(aenderungen, &e.Aenderungen); err != nil {
 			return nil, err
 		}
 		l = append(l, e)
@@ -319,27 +325,66 @@ func (s *DB) SteuerSpeichern(ctx context.Context, nr string, erlaubt trip.Stand,
 	})
 }
 
+// geaendert führt f aus, wenn Stand und Verlauf noch so sind wie erwartet, und
+// hält danach die Änderungen im Verlauf fest.
+func (s *DB) geaendert(ctx context.Context, nr string, v *trip.Vermerk, f func(tx *sql.Tx, id int64) error) error {
+	return s.unveraendert(ctx, nr, v.Stand, v.Version, func(tx *sql.Tx, id int64) error {
+		if err := f(tx, id); err != nil || len(v.Aenderungen) == 0 {
+			return err
+		}
+		l, err := json.Marshal(v.Aenderungen)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "INSERT INTO verlauf (reise, benutzer, nach, bemerkung, aenderungen) VALUES ($1,$2,$3,'',$4)", id, v.Person, v.Stand, string(l))
+		return err
+	})
+}
+
+// ReiseAendern speichert geänderte Angaben samt neuer Berechnung.
+func (s *DB) ReiseAendern(ctx context.Context, r trip.Reise, v trip.Vermerk) error {
+	ber, err := json.Marshal(r.Berechnung)
+	if err != nil {
+		return err
+	}
+	weitere, err := json.Marshal(append([]trip.Etappe{}, r.Weitere...)) // nie null
+	if err != nil {
+		return err
+	}
+	return s.geaendert(ctx, r.Nummer, &v, func(tx *sql.Tx, id int64) error {
+		_, err := tx.ExecContext(ctx, `UPDATE reisen SET von = $1, bis = $2, ausreise = $3, einreise = $4, weitere = $5, fahrt = $6, kilometer = $7,
+			naechtigung = $8, berechnung = $9, pflichtig_ab = nullif($10, '')::date, pflichtig_nacht = $11 WHERE id = $12`,
+			r.Von, r.Bis, zeitOderNull(r.Ausreise), zeitOderNull(r.Einreise), string(weitere), r.Antrag.Fahrt, r.Kilometer,
+			r.Antrag.Naechtigung, string(ber), r.PflichtigAb, r.PflichtigNacht, id)
+		return err
+	})
+}
+
 // BelegAnlegen speichert einen Beleg samt Datei.
-func (s *DB) BelegAnlegen(ctx context.Context, nr string, erlaubt trip.Stand, b trip.Beleg, datei []byte) (int64, error) {
+func (s *DB) BelegAnlegen(ctx context.Context, nr string, v trip.Vermerk, b trip.Beleg, datei []byte) (int64, error) {
 	positionen, err := json.Marshal(b.Positionen)
 	if err != nil {
 		return 0, err
 	}
 	var neu int64
-	err = s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
-		return tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+	err = s.geaendert(ctx, nr, &v, func(tx *sql.Tx, id int64) error {
+		err := tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
 			id, b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.Typ, datei).Scan(&neu)
+		for i := range v.Aenderungen {
+			v.Aenderungen[i].Beleg = neu
+		}
+		return err
 	})
 	return neu, err
 }
 
 // BelegAendern ändert die Angaben zu einem Beleg.
-func (s *DB) BelegAendern(ctx context.Context, nr string, erlaubt trip.Stand, b trip.Beleg) error {
+func (s *DB) BelegAendern(ctx context.Context, nr string, v trip.Vermerk, b trip.Beleg) error {
 	positionen, err := json.Marshal(b.Positionen)
 	if err != nil {
 		return err
 	}
-	return s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
+	return s.geaendert(ctx, nr, &v, func(tx *sql.Tx, id int64) error {
 		return getroffen(tx.ExecContext(ctx, `UPDATE belege SET art = $1, name = $2, betrag = $3, datum = $4, ausland = $5, positionen = $6,
 			abzug = CASE WHEN art = $1 AND ausland = $5 THEN abzug END WHERE id = $7 AND reise = $8`,
 			b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.ID, id))
@@ -347,8 +392,8 @@ func (s *DB) BelegAendern(ctx context.Context, nr string, erlaubt trip.Stand, b 
 }
 
 // BelegLoeschen entfernt einen Beleg.
-func (s *DB) BelegLoeschen(ctx context.Context, nr string, erlaubt trip.Stand, beleg int64) error {
-	return s.gesperrt(ctx, nr, erlaubt, func(tx *sql.Tx, id int64) error {
+func (s *DB) BelegLoeschen(ctx context.Context, nr string, v trip.Vermerk, beleg int64) error {
+	return s.geaendert(ctx, nr, &v, func(tx *sql.Tx, id int64) error {
 		return getroffen(tx.ExecContext(ctx, "DELETE FROM belege WHERE id = $1 AND reise = $2", beleg, id))
 	})
 }

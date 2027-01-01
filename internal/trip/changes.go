@@ -1,0 +1,225 @@
+// SPDX-FileCopyrightText: 2027 Noschvie
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package trip
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Noschvie/reikos/internal/rules"
+)
+
+// Aenderung ist ein geändertes Feld im Verlauf. Die Werte sind so
+// festgehalten, wie sie damals angezeigt wurden. Leer heißt: keine Angabe.
+type Aenderung struct {
+	Feld string `json:"feld"`
+	Alt  string `json:"alt"`
+	Neu  string `json:"neu"`
+	// Beleg unterscheidet Belege mit gleicher Bezeichnung, 0 = Angabe zur Reise.
+	Beleg int64 `json:"beleg,omitempty"`
+}
+
+// Vermerk begleitet eine Änderung ohne Wechsel des Stands. Gespeichert wird
+// nur, wenn Stand und Version noch stimmen. Gibt es Änderungen, kommen sie in
+// derselben Transaktion in den Verlauf.
+type Vermerk struct {
+	Stand       Stand
+	Version     int // Länge des Verlaufs, wie in Wechsel
+	Person      int64
+	Aenderungen []Aenderung
+}
+
+// Auswahl ist ein wählbarer Wert mit seiner Bezeichnung.
+type Auswahl struct{ Wert, Name string }
+
+// Fahrten und Naechtigungen in der Reihenfolge der Auswahl.
+var (
+	Fahrten       = []Auswahl{{string(rules.Bahn), "Bahn"}, {string(rules.Flug), "Flug"}, {string(rules.Privatauto), "Privatauto"}, {string(rules.Dienstwagen), "Dienstwagen"}}
+	Naechtigungen = []Auswahl{{string(rules.Hotel), "Hotel mit Beleg"}, {string(rules.Pauschale), "Pauschale"}, {string(rules.Gestellt), "Quartier gestellt"}}
+)
+
+func bezeichnung(l []Auswahl, wert string) string {
+	i := slices.IndexFunc(l, func(a Auswahl) bool { return a.Wert == wert })
+	if i < 0 {
+		return wert
+	}
+	return l[i].Name
+}
+
+// Angaben liefert die Eingaben zur Reise samt gestellten Essen, als Vorlage
+// für eine Änderung.
+func (r Reise) Angaben() Antrag {
+	a := r.Antrag
+	a.Weitere = slices.Clone(a.Weitere)
+	a.Essen = map[string]rules.Essen{}
+	for _, t := range r.Berechnung.Tage {
+		if t.Essen != (rules.Essen{}) {
+			a.Essen[t.Datum] = t.Essen
+		}
+	}
+	return a
+}
+
+// Aendere hält fest, wie die genehmigte Reise tatsächlich verlaufen ist, und
+// rechnet neu. Ziel, Projekt und Zweck bleiben, wie sie genehmigt wurden.
+func (d *Dienst) Aendere(ctx context.Context, b Benutzer, nr string, a Antrag, version int) error {
+	r, err := d.erlaubt(ctx, b, nr, DarfBearbeiten)
+	if err != nil {
+		return err
+	}
+	if r.Stand != Genehmigt || len(r.Verlauf) != version {
+		return ErrStand
+	}
+	a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse
+	e, err := d.Berechne(a)
+	if err != nil {
+		return err
+	}
+	if a, err = bereinige(a); err != nil {
+		return err
+	}
+	neu := r
+	neu.Antrag, neu.Berechnung = a, e
+	l := d.unterschiede(r, neu)
+	if len(l) == 0 {
+		return nil // auch nicht neu rechnen, die Einstellungen können andere sein
+	}
+	if x, y := r.Berechnung.Pauschalen(), e.Pauschalen(); x != y {
+		l = append(l, Aenderung{Feld: "Pauschalen", Alt: x.String(), Neu: y.String()})
+	}
+	if r.PflichtigAb != "" && !slices.ContainsFunc(e.Tage, func(t rules.Tag) bool { return t.Datum == r.PflichtigAb }) {
+		// Der Tag liegt nicht mehr in der Reise, der Abrechner entscheidet neu.
+		l = append(l, Aenderung{Feld: "Steuerpflichtig ab", Alt: tagesdatum(r.PflichtigAb)})
+		neu.PflichtigAb, neu.PflichtigNacht = "", false
+	}
+	return d.speicher.ReiseAendern(ctx, neu, Vermerk{Stand: Genehmigt, Version: version, Person: b.ID, Aenderungen: l})
+}
+
+// unterschiede vergleicht die Angaben zweier Fassungen einer Reise.
+func (d *Dienst) unterschiede(alt, neu Reise) []Aenderung {
+	zeit := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.Format("2.1.2006, 15:04")
+	}
+	felder := func(r Reise) []Aenderung {
+		var orte, essen []string
+		for _, w := range r.Weitere {
+			orte = append(orte, fmt.Sprintf("%s (%s) ab %s", w.Ort, d.Landname(w.Land), zeit(w.Ab)))
+		}
+		for _, t := range r.Berechnung.Tage {
+			var l []string
+			if t.Essen.Mittag {
+				l = append(l, "Mittag")
+			}
+			if t.Essen.Abend {
+				l = append(l, "Abend")
+			}
+			if len(l) > 0 {
+				essen = append(essen, tagesdatum(t.Datum)+" "+strings.Join(l, " und "))
+			}
+		}
+		km := ""
+		if r.Antrag.Fahrt == rules.Privatauto {
+			km = fmt.Sprintf("%d km", r.Kilometer)
+		}
+		return []Aenderung{
+			{Feld: "Abfahrt", Neu: zeit(r.Von)},
+			{Feld: "Rückkehr", Neu: zeit(r.Bis)},
+			{Feld: "Ausreise", Neu: zeit(r.Ausreise)},
+			{Feld: "Weitere Orte", Neu: strings.Join(orte, "; ")},
+			{Feld: "Einreise", Neu: zeit(r.Einreise)},
+			{Feld: "Verkehrsmittel", Neu: bezeichnung(Fahrten, string(r.Antrag.Fahrt))},
+			{Feld: "Kilometer", Neu: km},
+			{Feld: "Nächtigung", Neu: bezeichnung(Naechtigungen, string(r.Antrag.Naechtigung))},
+			{Feld: "Gestellte Essen", Neu: strings.Join(essen, ", ")},
+		}
+	}
+	var l []Aenderung
+	vorher := felder(alt)
+	for i, f := range felder(neu) {
+		if f.Alt = vorher[i].Neu; f.Alt != f.Neu {
+			l = append(l, f)
+		}
+	}
+	return l
+}
+
+func tagesdatum(s string) string {
+	t, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		return s
+	}
+	return t.Format("2.1.2006")
+}
+
+// Geaendert fasst alle Änderungen zusammen: je Feld der erste alte und der
+// letzte neue Wert. Was wieder auf dem alten Wert steht, fehlt.
+func (r Reise) Geaendert() []Aenderung {
+	var l []Aenderung
+	for _, e := range r.Verlauf {
+		for _, a := range e.Aenderungen {
+			i := slices.IndexFunc(l, func(x Aenderung) bool {
+				return x.Beleg == a.Beleg && (a.Beleg != 0 || x.Feld == a.Feld)
+			})
+			if i < 0 {
+				l = append(l, a)
+				continue
+			}
+			l[i].Feld, l[i].Neu = a.Feld, a.Neu
+		}
+	}
+	return slices.DeleteFunc(l, func(a Aenderung) bool { return a.Alt == a.Neu })
+}
+
+// belegvermerk beschreibt eine Änderung an einem Beleg. Vor dem ersten
+// Einreichen sind Belege ein Entwurf und kommen nicht in den Verlauf.
+func belegvermerk(r Reise, wer Benutzer, alt, neu *Beleg) Vermerk {
+	v := Vermerk{Stand: Genehmigt, Version: len(r.Verlauf), Person: wer.ID}
+	if !slices.ContainsFunc(r.Verlauf, func(e Eintrag) bool { return e.Nach == Eingereicht }) {
+		return v
+	}
+	a := Aenderung{Alt: alt.kurz(), Neu: neu.kurz()}
+	if a.Alt == a.Neu {
+		return v
+	}
+	b := cmp.Or(neu, alt)
+	a.Feld = fmt.Sprintf("Beleg „%s“", b.Name)
+	if alt != nil {
+		a.Beleg = alt.ID
+	}
+	v.Aenderungen = []Aenderung{a}
+	return v
+}
+
+// kurz nennt alle Angaben zu einem Beleg in einer Zeile.
+func (b *Beleg) kurz() string {
+	if b == nil {
+		return ""
+	}
+	k, _ := kategorie(b.Art)
+	teile := []string{b.Name}
+	if k.Name != b.Name {
+		teile = append(teile, k.Name)
+	}
+	if b.Datum != "" {
+		teile = append(teile, tagesdatum(b.Datum))
+	}
+	if b.Ausland {
+		teile = append(teile, "ausländisch")
+	}
+	for _, p := range b.Positionen {
+		s := p.Brutto.String()
+		if !b.Ausland {
+			s += fmt.Sprintf(" (%s, USt %s)", Prozent(p.Satz), p.Steuer)
+		}
+		teile = append(teile, s)
+	}
+	return strings.Join(teile, ", ")
+}

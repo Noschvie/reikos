@@ -100,6 +100,9 @@ func benenne(verlauf []trip.Eintrag) []zeile {
 		}
 		if i > 0 && verlauf[i-1].Nach == e.Nach {
 			z.Name = "Steuerliche Angaben"
+			if len(e.Aenderungen) > 0 {
+				z.Name = "Angaben geändert"
+			}
 		}
 		l = append(l, z)
 	}
