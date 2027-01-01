@@ -82,7 +82,7 @@ func (d *Dienst) Aendere(ctx context.Context, b Benutzer, nr string, a Antrag, v
 	if r.Stand == Genehmigt {
 		a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = r.Ziel, r.Land, r.Projekt, r.Zweck, r.Adresse
 	}
-	a, e, err := d.pruefeAntrag(a)
+	a, e, err := d.pruefeAntrag(ctx, a, r.Projekt)
 	if err != nil {
 		return err
 	}

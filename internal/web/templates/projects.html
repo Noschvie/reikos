@@ -1,0 +1,22 @@
+{{/* SPDX-FileCopyrightText: 2027 Noschvie
+     SPDX-License-Identifier: AGPL-3.0-or-later */}}
+{{define "inhalt"}}
+<div class="titel"><div><h1>Projekte</h1><p class="klein">Zur Auswahl im Reiseantrag. Bestehende Reisen behalten ihr Projekt so, wie es beim Antrag hieß, auch nach dem Umbenennen oder Sperren.</p></div></div>
+{{template "fehler" .Fehler}}
+<form class="karte" method="post" action="/projekte"><h2>Neues Projekt</h2>
+<div class="projektneu">
+<div class="feld"><label for="nummer">Nummer</label><input id="nummer" name="nummer" class="eingabe" maxlength="20" required autocomplete="off" value="{{.Nummer}}"></div>
+<div class="feld"><label for="name">Name</label><input id="name" name="name" class="eingabe" maxlength="100" required autocomplete="off" value="{{.Name}}"></div>
+<button class="knopf haupt">Anlegen</button>
+</div>
+<p class="klein">Die Nummer lässt sich später nicht mehr ändern, der Name schon.</p></form>
+<section class="karte"><div><h2>Alle Projekte</h2><p class="klein">Löschen geht nur, solange es zu einem Projekt keine Reise gibt. Sonst hilft Sperren.</p></div>
+{{if .Projekte}}<ul class="projekte">{{range .Projekte}}
+<li><span class="mono">{{.Nummer}}</span>
+<form class="umbenennen" method="post" action="/projekte/{{.ID}}"><input name="name" class="eingabe" maxlength="100" required autocomplete="off" aria-label="Name von {{.Nummer}}" value="{{.Name}}"><button class="knopf" aria-label="Name von {{.Nummer}} speichern">Speichern</button></form>
+<span class="marker{{if not .Gesperrt}} genehmigt{{end}}">{{if .Gesperrt}}Gesperrt{{else}}Wählbar{{end}}</span>
+<span class="klein">{{anzahl .Reisen "Reise" "Reisen"}}</span>
+<div class="zeile"><form method="post" action="/projekte/{{.ID}}/{{if .Gesperrt}}freigeben{{else}}sperren{{end}}"><button class="knopf" aria-label="{{.Nummer}} {{if .Gesperrt}}freigeben{{else}}sperren{{end}}">{{if .Gesperrt}}Freigeben{{else}}Sperren{{end}}</button></form>
+{{if not .Reisen}}<form method="post" action="/projekte/{{.ID}}/loeschen"><button class="knopf" aria-label="{{.Nummer}} löschen">Löschen</button></form>{{end}}</div></li>{{end}}
+</ul>{{else}}<p>Noch kein Projekt angelegt. Ohne Projekt lässt sich keine Reise beantragen.</p>{{end}}</section>
+{{end}}
