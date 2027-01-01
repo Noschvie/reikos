@@ -11,7 +11,7 @@ Reisekosten nach österreichischen Regeln: Reise anlegen, genehmigen, Belege erf
 ```sh
 cp .env.example .env      # danach TEST_PASSWORD, LDAP_SECRET und DB_PASSWORD eintragen
 mkdir -p volumes/db volumes/ldap
-docker compose up -d --build
+docker compose up -d
 docker compose ps
 ```
 
@@ -30,7 +30,30 @@ Für beide gleichzeitig ein zweites Browserprofil oder ein privates Fenster verw
 - `TEST_PASSWORD` ändern: Wert in der `.env` ändern, dann `docker compose down` und `docker compose up -d`. `LDAP_SECRET` und `DB_PASSWORD` nach dem ersten Start nicht mehr ändern.
 - Scheitert der Start an `ldap` oder `ldap-users`, zeigt `docker compose logs ldap ldap-users` den Grund. Meist ist `TEST_PASSWORD` zu kurz oder besteht nur aus Ziffern.
 - Neu beginnen: `docker compose down`, `mv volumes volumes-alt`, `mkdir -p volumes/db volumes/ldap`, wieder starten.
-- Sichern: `docker compose exec db pg_dump -U reikos reikos > sicherung.sql`. Den Ordner `volumes/db` nicht im laufenden Betrieb kopieren.
+- Sichern: `docker compose exec -T db pg_dump -U reikos reikos > sicherung.sql`. Den Ordner `volumes/db` nicht im laufenden Betrieb kopieren.
+
+### Aktualisieren, Fassung wählen, zurückgehen
+
+GitHub baut nach jeder Änderung auf `main` ein Image, sobald alle Tests bestanden sind: [ghcr.io/noschvie/reikos](https://github.com/Noschvie/reikos/pkgs/container/reikos), für Intel/AMD (amd64). `IMAGE_TAG` in der `.env` wählt die Fassung:
+
+| `IMAGE_TAG` | Fassung |
+|---|---|
+| `latest` (vorbelegt) oder `main` | Aktueller Stand von `main` |
+| `sha-` und die ersten sieben Zeichen des Commits, z. B. `sha-1a2b3c4` | Genau dieser Commit |
+
+**Aktualisieren** oder nach einer Änderung von `IMAGE_TAG`:
+
+```sh
+git pull                  # compose.yml kann sich mit ändern
+docker compose pull
+docker compose up -d
+```
+
+**Einen Branch vor dem Mergen testen:** auf GitHub unter **Actions > Image > Run workflow** den Branch wählen. Danach am Server sichern, `git fetch` und `git switch <branch>`, den letzten Commit des Branches als `IMAGE_TAG` eintragen und wie oben starten. `latest` bleibt unverändert. Fehlt der Branch in der Auswahl oder scheitert der Start des Workflows, zuerst `main` in den Branch übernehmen.
+
+**Zurückgehen:** nach einem Branch-Test zuerst `git switch main`. Die frühere Fassung als `IMAGE_TAG` eintragen, dann `docker compose pull` und `docker compose up -d`. Hat die neuere Fassung das Datenbankschema erweitert, startet die ältere nicht und meldet „Schema … ist neuer als dieses Programm“. Dann hilft nur die Sicherung von vorher oder ein Neubeginn, siehe oben. Deshalb vor jedem Wechsel sichern.
+
+**Selbst bauen** statt das fertige Image zu laden: in der `.env` die Zeile `COMPOSE_FILE=…` einschalten, dann `docker compose up -d`.
 
 ### Testablauf
 

@@ -1,0 +1,10 @@
+# SPDX-FileCopyrightText: 2027 Noschvie
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Baut das Image aus diesem Ordner, statt das fertige zu laden. Einschalten in der .env:
+# COMPOSE_FILE=compose.yml:compose.eigenbau.yml
+services:
+  reikos:
+    image: reikos:lokal
+    pull_policy: build
+    build: .
