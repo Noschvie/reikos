@@ -1,5 +1,7 @@
 # reikos
 
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue)](LICENSE)
+
 Reisekosten nach österreichischen Regeln: Reise anlegen, genehmigen, Belege erfassen, einreichen. Ein einziges Programm in Go mit einer SQLite-Datei.
 
 **Stand: Prototyp, nur für Testdaten.** Es gibt noch keine Anmeldung. Wer die Adresse erreicht, kann alles sehen, genehmigen und löschen. Nicht ins Internet stellen.
@@ -64,3 +66,15 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft.
 ## Fremde Bestandteile
 
 Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LIZENZ.txt`), der SQLite-Treiber `modernc.org/sqlite` unter einer BSD-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
+
+## Lizenz
+
+Copyright (C) 2026 Noschvie
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU Affero General Public License](LICENSE) for more details.
+
+SPDX-License-Identifier: `AGPL-3.0-or-later`
+
+Die AGPL verlangt, dass alle, die eine geänderte Version über das Netz nutzen, deren Quellcode bekommen können. Der Link „Quellcode“ in der Fußzeile zeigt auf dieses Repository (`internal/web/vorlagen/rahmen.html`). Wer eine eigene Version betreibt, passt ihn an.
