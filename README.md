@@ -73,9 +73,9 @@ Sie zeigt nur Reisen der anderen, und nur solche, bei denen noch etwas zu tun is
 |---|---|---|
 | Anträge genehmigen | Der früheste Reisebeginn zuerst | Beginn binnen 7 Tagen oder schon vorbei |
 | Abrechnungen prüfen | Die am längsten wartende zuerst, mit Hinweis auf fehlende Belege | Steuerliche Frist am Einsatzort überschritten (5, 15 oder 183 Tage) |
-| Noch nicht eingereicht | Genehmigte Reisen, die vorbei sind, die älteste zuerst | |
+| Noch nicht eingereicht | Genehmigte Reisen, die vorbei sind, die älteste zuerst, mit dem Ende der Einreichfrist | Frist endet binnen 7 Tagen oder ist abgelaufen |
 
-Eine Frist, bis wann genehmigt, eingereicht oder geprüft sein muss, ist nicht hinterlegt. Alle Reisen samt den erledigten stehen unter **Prüfen**.
+Die Abrechnung muss spätestens 6 Wochen nach dem Ende der Reise eingereicht sein. Der letzte Tag zählt noch dazu. Danach bleibt das Einreichen möglich, die Übersicht weist nur darauf hin. Alle Reisen samt den erledigten stehen unter **Prüfen**.
 
 ### Auslandsreise testen
 

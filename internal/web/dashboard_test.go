@@ -21,7 +21,7 @@ func TestUebersicht(t *testing.T) {
 	enthaelt(t, text, "<h1>Übersicht</h1>", "R-2027-002", "Partnertreffen", "Test reisender", "Keine Abrechnung wartet")
 	// Salzburg ist genehmigt und seit Dezember 2026 vorbei.
 	_, ausstaendig, _ := strings.Cut(text, `id="ausstaendig"`)
-	enthaelt(t, ausstaendig, salzburg)
+	enthaelt(t, ausstaendig, salzburg, "Frist 26.1.2027")
 
 	if status, _ := schicke(t, rene, h.URL+salzburg+"/einreichen", url.Values{"version": {"2"}}); status != http.StatusOK {
 		t.Fatalf("einreichen: %d", status)
@@ -46,11 +46,11 @@ func TestReisebeginn(t *testing.T) {
 		von  time.Time
 		soll merkmal
 	}{
-		{jetzt, merkmal{"Reise hat schon begonnen", true}},
-		{jetzt.Add(time.Minute), merkmal{"Beginnt heute", true}},
-		{jetzt.Add(2 * time.Hour), merkmal{"Beginnt morgen", true}},
-		{jetzt.AddDate(0, 0, 7), merkmal{"Beginnt in 7 Tagen", true}},
-		{jetzt.AddDate(0, 0, 8), merkmal{"Beginnt in 8 Tagen", false}},
+		{jetzt, merkmal{Text: "Reise hat schon begonnen", Dringend: true}},
+		{jetzt.Add(time.Minute), merkmal{Text: "Beginnt heute", Dringend: true}},
+		{jetzt.Add(2 * time.Hour), merkmal{Text: "Beginnt morgen", Dringend: true}},
+		{jetzt.AddDate(0, 0, 7), merkmal{Text: "Beginnt in 7 Tagen", Dringend: true}},
+		{jetzt.AddDate(0, 0, 8), merkmal{Text: "Beginnt in 8 Tagen", Dringend: false}},
 	} {
 		if ist := reisebeginn(f.von, jetzt); ist != f.soll {
 			t.Errorf("%s: %v, erwartet %v", f.von, ist, f.soll)
@@ -69,6 +69,28 @@ func TestWartezeit(t *testing.T) {
 		u := neueUebersicht(trip.Uebersicht{Abrechnungen: []trip.Offen{{Beginn: trip.Beginn{Seit: seit}}}}, jetzt)
 		if ist := u.Abrechnungen[0].Wann; ist != soll {
 			t.Errorf("%s: %q, erwartet %q", seit, ist, soll)
+		}
+	}
+}
+
+// Sechs Wochen nach dem Ende der Reise, unabhängig von der Uhrzeit.
+func TestEinreichfrist(t *testing.T) {
+	r := trip.Reise{Antrag: trip.Antrag{Bis: time.Date(2026, 12, 15, 18, 20, 0, 0, time.UTC)}}
+	for _, f := range []struct {
+		monat time.Month
+		tag   int
+		soll  merkmal
+	}{
+		{1, 18, merkmal{Text: "Frist 26.1.2027"}},
+		{1, 19, merkmal{Text: "Frist 26.1.2027, noch 7 Tage", Dringend: true}},
+		{1, 25, merkmal{Text: "Frist 26.1.2027, noch 1 Tag", Dringend: true}},
+		{1, 26, merkmal{Text: "Frist 26.1.2027, endet heute", Dringend: true}},
+		{1, 27, merkmal{Text: "Frist 26.1.2027, seit 1 Tag abgelaufen", Abgelaufen: true}},
+		{2, 5, merkmal{Text: "Frist 26.1.2027, seit 10 Tagen abgelaufen", Abgelaufen: true}},
+	} {
+		jetzt := time.Date(2027, f.monat, f.tag, 23, 59, 0, 0, time.UTC)
+		if ist := einreichfrist(r.Einreichfrist(), jetzt); ist != f.soll {
+			t.Errorf("%s: %v, erwartet %v", jetzt, ist, f.soll)
 		}
 	}
 }

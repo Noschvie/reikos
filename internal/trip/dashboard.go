@@ -23,6 +23,16 @@ type Offen struct {
 	Frist bool
 }
 
+// einreichTage: Spätestens sechs Wochen nach dem Ende der Reise muss die
+// Abrechnung eingereicht sein (Vorgabe des Dienstgebers).
+const einreichTage = 6 * 7
+
+// Einreichfrist ist der letzte Tag, an dem die Abrechnung rechtzeitig ist.
+// Später ist das Einreichen trotzdem möglich.
+func (r Reise) Einreichfrist() time.Time {
+	return r.Bis.Truncate(24*time.Hour).AddDate(0, 0, einreichTage)
+}
+
 // Uebersicht ist die Startseite für Abrechner.
 type Uebersicht struct {
 	Antraege     []Offen // zu genehmigen, der früheste Reisebeginn zuerst

@@ -18,7 +18,7 @@
 <tbody>{{range .Abrechnungen}}{{template "offen" .}}{{end}}</tbody></table></div>
 {{else}}<p class="karte">Keine Abrechnung wartet auf die Prüfung.</p>{{end}}</section>
 
-<section class="abschnitt" id="ausstaendig"><div><h2>Noch nicht eingereicht</h2><p class="klein">Die Reise ist vorbei, die Abrechnung fehlt noch. Hier ist die reisende Person am Zug.</p></div>
+<section class="abschnitt" id="ausstaendig"><div><h2>Noch nicht eingereicht</h2><p class="klein">Die Reise ist vorbei, die Abrechnung fehlt noch. Die reisende Person hat dafür 6 Wochen ab dem Ende der Reise Zeit.</p></div>
 {{if .Ausstaendig}}<div class="tabelle"><table>
 {{template "offenkopf" "Reise zu Ende"}}
 <tbody>{{range .Ausstaendig}}{{template "offen" .}}{{end}}</tbody></table></div>
@@ -31,4 +31,4 @@
 <tr><th scope="row"><a href="/reisen/{{.Nummer}}">{{.Ziel}}, {{.Zweck}}</a><span class="nur-handy klein">{{.Inhaber.Name}}</span><span class="nur-handy klein">{{zeitraum .Von .Bis}}</span><span class="nur-handy klein">{{.Erstattung}}</span>{{if .Merkmale}}<span class="nur-handy merkmale">{{template "merkmale" .Merkmale}}</span>{{end}}</th>
 <td class="nur-tisch">{{.Inhaber.Name}}</td><td class="nur-tisch">{{zeitraum .Von .Bis}}</td><td>{{.Wann}}</td><td class="nur-tisch"><span class="merkmale">{{template "merkmale" .Merkmale}}</span></td><td class="zahl nur-tisch">{{.Erstattung}}</td></tr>{{end}}
 
-{{define "merkmale"}}{{range .}}<span class="marker{{if .Dringend}} beantragt{{end}}">{{.Text}}</span>{{end}}{{end}}
+{{define "merkmale"}}{{range .}}<span class="marker{{if .Abgelaufen}} abgelehnt{{else if .Dringend}} beantragt{{end}}">{{.Text}}</span>{{end}}{{end}}

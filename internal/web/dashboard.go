@@ -13,7 +13,8 @@ import (
 	"github.com/Noschvie/reikos/internal/trip"
 )
 
-// baldTage: So knapp vor dem Reisebeginn wird ein offener Antrag hervorgehoben.
+// baldTage: So knapp vor dem Reisebeginn oder dem Ende der Einreichfrist wird
+// eine Reise hervorgehoben.
 const baldTage = 7
 
 // startseite ist die erste Seite nach der Anmeldung.
@@ -25,8 +26,9 @@ func startseite(b trip.Benutzer) string {
 }
 
 type merkmal struct {
-	Text     string
-	Dringend bool
+	Text       string
+	Dringend   bool
+	Abgelaufen bool
 }
 
 type offeneReise struct {
@@ -73,13 +75,30 @@ func reisebeginn(von, jetzt time.Time) merkmal {
 	n := tageBis(jetzt, von)
 	switch {
 	case !von.After(jetzt):
-		return merkmal{"Reise hat schon begonnen", true}
+		return merkmal{Text: "Reise hat schon begonnen", Dringend: true}
 	case n == 0:
-		return merkmal{"Beginnt heute", true}
+		return merkmal{Text: "Beginnt heute", Dringend: true}
 	case n == 1:
-		return merkmal{"Beginnt morgen", true}
+		return merkmal{Text: "Beginnt morgen", Dringend: true}
 	}
-	return merkmal{fmt.Sprintf("Beginnt in %d Tagen", n), n <= baldTage}
+	return merkmal{Text: fmt.Sprintf("Beginnt in %d Tagen", n), Dringend: n <= baldTage}
+}
+
+// einreichfrist beschreibt, wie viel Zeit zum Einreichen bleibt.
+func einreichfrist(ende, jetzt time.Time) merkmal {
+	m := merkmal{Text: "Frist " + ende.Format("2.1.2006")}
+	switch n := tageBis(jetzt, ende); {
+	case n < 0:
+		m.Text += ", seit " + anzahl(-n, "Tag", "Tagen") + " abgelaufen"
+		m.Abgelaufen = true
+	case n == 0:
+		m.Text += ", endet heute"
+		m.Dringend = true
+	case n <= baldTage:
+		m.Text += ", noch " + anzahl(n, "Tag", "Tage")
+		m.Dringend = true
+	}
+	return m
 }
 
 func neueUebersicht(u trip.Uebersicht, jetzt time.Time) uebersichtSeite {
@@ -97,19 +116,26 @@ func neueUebersicht(u trip.Uebersicht, jetzt time.Time) uebersichtSeite {
 		summe += o.Erstattung()
 		z := offeneReise{Offen: o, Wann: vorTagen(tageBis(ortszeit(o.Seit), jetzt))}
 		if o.Frist {
-			z.Merkmale = append(z.Merkmale, merkmal{"Steuerliche Frist prüfen", true})
+			z.Merkmale = append(z.Merkmale, merkmal{Text: "Steuerliche Frist prüfen", Dringend: true})
 		}
 		if f := o.Fehlende(); len(f) > 0 {
-			z.Merkmale = append(z.Merkmale, merkmal{"Ohne " + strings.Join(f, ", "), false})
+			z.Merkmale = append(z.Merkmale, merkmal{Text: "Ohne " + strings.Join(f, ", ")})
 		}
 		s.Abrechnungen = append(s.Abrechnungen, z)
 	}
-	zurueck := 0
+	abgelaufen, knapp := 0, 0
 	for _, o := range u.Ausstaendig {
 		z := offeneReise{Offen: o, Wann: vorTagen(tageBis(o.Bis, jetzt))}
+		m := einreichfrist(o.Einreichfrist(), jetzt)
+		if m.Abgelaufen {
+			abgelaufen++
+		}
+		if m.Dringend {
+			knapp++
+		}
+		z.Merkmale = []merkmal{m}
 		if o.Zurueckgegeben {
-			zurueck++
-			z.Merkmale = []merkmal{{"Zurückgegeben " + vorTagen(tageBis(ortszeit(o.Seit), jetzt)), false}}
+			z.Merkmale = append(z.Merkmale, merkmal{Text: "Zurückgegeben " + vorTagen(tageBis(ortszeit(o.Seit), jetzt))})
 		}
 		s.Ausstaendig = append(s.Ausstaendig, z)
 	}
@@ -122,7 +148,7 @@ func neueUebersicht(u trip.Uebersicht, jetzt time.Time) uebersichtSeite {
 	s.Kacheln = []kachelLink{
 		{kachel{Name: "Anträge genehmigen", Wert: fmt.Sprint(len(u.Antraege)), Zusatz: zusatz(bald, fmt.Sprintf("davon %%d mit Beginn binnen %d Tagen", baldTage), "keiner eilt")}, "#antraege"},
 		{kachel{Name: "Abrechnungen prüfen", Wert: fmt.Sprint(len(u.Abrechnungen)), Zusatz: "zusammen " + summe.String()}, "#abrechnungen"},
-		{kachel{Name: "Noch nicht eingereicht", Wert: fmt.Sprint(len(u.Ausstaendig)), Zusatz: zusatz(zurueck, "davon %d zurückgegeben", "Reise ist vorbei")}, "#ausstaendig"},
+		{kachel{Name: "Noch nicht eingereicht", Wert: fmt.Sprint(len(u.Ausstaendig)), Zusatz: zusatz(abgelaufen, "davon %d nach Ablauf der Frist", zusatz(knapp, fmt.Sprintf("bei %%d endet die Frist binnen %d Tagen", baldTage), "alle innerhalb der Frist"))}, "#ausstaendig"},
 	}
 	return s
 }
