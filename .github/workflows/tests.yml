@@ -30,7 +30,7 @@ jobs:
   compose:
     runs-on: ubuntu-latest
     env:
-      COMPOSE_FILE: compose.yml:compose.eigenbau.yml
+      COMPOSE_FILE: compose.yml:compose.build.yml
       TEST_PASSWORD: nurfuertests1
       LDAP_SECRET: nur-fuer-die-tests-auf-github-0001
       DB_PASSWORD: nur-fuer-die-tests-auf-github-0002
