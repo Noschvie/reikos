@@ -1,0 +1,56 @@
+{{define "inhalt"}}
+<div class="titel">
+<div>
+<div class="klein"><a href="/reisen">Meine Reisen</a> / <span class="mono">{{.Reise.Nummer}}</span></div>
+<div class="zeile"><h1>{{.Reise.Ziel}}, {{zeitraum .Reise.Von .Reise.Bis}}</h1><span class="marker {{.Reise.Stand}}">{{stand .Reise.Stand}}</span></div>
+<p class="klein">{{.Reise.Zweck}} · {{.Reise.Projekt}}{{with .Reise.Adresse}} · {{.}}{{end}}</p>
+</div>
+{{if .Offen}}<form method="post" action="/reisen/{{.Reise.Nummer}}/einreichen"><button class="knopf haupt">Abrechnung einreichen</button></form>{{end}}
+</div>
+{{template "fehler" .Fehler}}
+{{if .Wartet}}<div class="hinweis"><span><b>Antrag liegt bei Petra Moser.</b> Im Prototyp kannst du die Genehmigung selbst auslösen.</span><form method="post" action="/reisen/{{.Reise.Nummer}}/genehmigen"><button class="knopf">Genehmigen</button></form></div>{{end}}
+{{if .Offen}}{{with .Fehlende}}<div class="hinweis"><span><b>Noch kein Beleg:</b> {{.}}. Einreichen geht trotzdem, etwa wenn die Firma direkt bezahlt hat.</span></div>{{end}}{{end}}
+<section class="kacheln" aria-label="Beträge dieser Reise">
+{{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>
+{{end}}</section>
+
+{{if or .Offen .Reise.Belege}}
+<div class="belege{{if not .Gewaehlt}} leer{{end}}">
+<section class="karte belegliste"><h2>Belege</h2>
+{{range .Reise.Belege}}<a href="?beleg={{.ID}}"{{if $.Gewaehlt}}{{if eq .ID $.Gewaehlt.ID}} aria-current="true"{{end}}{{end}}><span>{{.Name}}</span><span class="zahl">{{.Betrag}}</span></a>
+{{end}}
+{{if .Offen}}<a class="knopf" href="?beleg=neu">Beleg hinzufügen</a>
+{{if .Beispiele}}<form method="post" action="/reisen/{{.Reise.Nummer}}/beispielbeleg"><button class="knopf">Beispielbeleg hinzufügen</button></form>{{end}}{{end}}
+</section>
+{{if .Gewaehlt}}
+<section class="karte"><h2>Angaben zum Beleg</h2>
+<form id="beleg" class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}">
+{{template "belegfelder" .}}
+<p class="klein">Enthaltene Umsatzsteuer: {{.Gewaehlt.Umsatzsteuer}}</p>
+</form>
+{{if .Offen}}<div class="zeile"><button class="knopf haupt" form="beleg">Speichern</button><form method="post" action="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/loeschen"><button class="knopf">Beleg löschen</button></form></div>{{end}}
+</section>
+<section class="bild" aria-label="Belegbild">
+{{if eq .Gewaehlt.Typ "application/pdf"}}<iframe src="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/datei" title="Beleg {{.Gewaehlt.Name}}"></iframe>{{else}}<img src="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/datei" alt="Beleg {{.Gewaehlt.Name}}">{{end}}
+<a href="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/datei" target="_blank" rel="noopener">In voller Größe öffnen</a>
+</section>
+{{else if .Offen}}
+<section class="karte"><h2>Neuer Beleg</h2>
+<form class="seite-form" method="post" enctype="multipart/form-data" action="/reisen/{{.Reise.Nummer}}/belege">
+<div class="feld"><label for="datei">Foto oder PDF, höchstens 10 MB</label><input id="datei" name="datei" class="eingabe" type="file" accept="image/jpeg,image/png,application/pdf" required></div>
+{{template "belegfelder" .}}
+<div><button class="knopf haupt">Beleg speichern</button></div>
+</form></section>
+{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "belegfelder"}}
+<div class="halb">
+<div class="feld"><label for="art">Art</label><select id="art" name="art" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Arten}}<option value="{{.Art}}"{{if eq .Art $.Eingabe.Art}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+<div class="feld"><label for="bezeichnung">Bezeichnung (optional)</label><input id="bezeichnung" name="bezeichnung" class="eingabe" maxlength="200" value="{{.Eingabe.Name}}"{{if not .Offen}} disabled{{end}}></div>
+<div class="feld"><label for="betrag">Betrag in Euro</label><input id="betrag" name="betrag" class="eingabe" inputmode="decimal" required value="{{.Eingabe.Betrag}}"{{if not .Offen}} disabled{{end}}></div>
+<div class="feld"><label for="steuer">Österreichische Umsatzsteuer</label><select id="steuer" name="steuer" class="eingabe"{{if not .Offen}} disabled{{end}}>{{range .Saetze}}<option value="{{.}}"{{if eq . $.Eingabe.Steuer}} selected{{end}}>{{.}} %</option>{{end}}</select></div>
+</div>
+{{end}}

@@ -1,0 +1,26 @@
+{{define "rahmen"}}<!doctype html>
+<html lang="de"{{if .Dunkel}} class="dunkel"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Titel}} · Reisekosten</title>
+<link rel="icon" href="/static/zeichen.svg">
+<link rel="stylesheet" href="/static/stil.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="kopf"><div>
+<span class="marke"><img src="/static/zeichen.svg" width="22" height="22" alt=""><span class="nur-tisch">Reisekosten</span></span>
+<nav aria-label="Hauptmenü">
+<a href="/reisen"{{if ne .Seite "neu"}} aria-current="page"{{end}}>Meine Reisen</a>
+<a href="/reisen/neu"{{if eq .Seite "neu"}} aria-current="page"{{end}}>Neue Reise</a>
+</nav>
+<button class="knopf" id="thema" type="button" hidden></button>
+<span class="person nur-tisch"><span aria-hidden="true">AB</span>Anna Berger</span>
+</div></header>
+<main class="seite">{{template "inhalt" .Inhalt}}</main>
+<footer class="fuss"><p class="klein">Prototyp mit erfundenen Personen, Reisen und Belegen, ohne Anmeldung. Auslandsreisen werden ohne Grenzübertritt gerechnet.</p></footer>
+</body>
+</html>{{end}}
+
+{{define "fehler"}}{{with .}}<div class="hinweis fehler" role="alert"><span>{{.}}</span></div>{{end}}{{end}}
