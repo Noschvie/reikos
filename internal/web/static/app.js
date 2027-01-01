@@ -25,11 +25,16 @@ if (antrag) {
     let seite;
     try {
       const r = await fetch('/reisen/vorschau', { method: 'POST', body: new URLSearchParams(new FormData(antrag)), signal });
-      if (!r.ok) throw new Error(r.status);
+      if (!r.ok) throw new Error(r.status === 401 ? 'Du bist nicht mehr angemeldet. Melde dich in einem neuen Tab an, dann geht es hier weiter.' : 'Der Server antwortet nicht. Die Beträge sind nicht aktuell.');
       seite = new DOMParser().parseFromString(await r.text(), 'text/html');
     } catch (e) {
       if (e.name === 'AbortError') return;
-      seite = new DOMParser().parseFromString('<div id="meldung"><div class="hinweis fehler" role="alert"><span>Der Server antwortet nicht. Die Beträge sind nicht aktuell.</span></div></div>', 'text/html');
+      const meldung = document.getElementById('meldung');
+      meldung.hidden = false;
+      meldung.innerHTML = '<div class="hinweis fehler" role="alert"><span></span></div>';
+      // Ohne Verbindung meldet fetch einen TypeError mit englischem Text.
+      meldung.querySelector('span').textContent = e instanceof TypeError ? 'Der Server antwortet nicht. Die Beträge sind nicht aktuell.' : e.message;
+      return;
     }
     if (signal.aborted) return;
     const gerechnet = seite.getElementById('tage') !== null;

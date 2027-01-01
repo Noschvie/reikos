@@ -11,16 +11,22 @@
 <body>
 <header class="kopf"><div>
 <span class="marke"><img src="/static/zeichen.svg" width="22" height="22" alt=""><span class="nur-tisch">Reisekosten</span></span>
-<nav aria-label="Hauptmenü">
-<a href="/reisen"{{if ne .Seite "neu"}} aria-current="page"{{end}}>Meine Reisen</a>
+{{if .Wer.ID}}<nav aria-label="Hauptmenü">
+<a href="/reisen"{{if eq .Seite "liste"}} aria-current="page"{{end}}>Meine Reisen</a>
 <a href="/reisen/neu"{{if eq .Seite "neu"}} aria-current="page"{{end}}>Neue Reise</a>
-</nav>
+{{if .Prueft}}<a href="/pruefung"{{if eq .Seite "pruefung"}} aria-current="page"{{end}}>Prüfen</a>{{end}}
+</nav>{{end}}
+<div class="rechts">
 <button class="knopf" id="thema" type="button" hidden></button>
-<span class="person nur-tisch"><span aria-hidden="true">AB</span>Anna Berger</span>
+{{if .Wer.ID}}<span class="person" title="{{.Wer.Name}}"><span aria-hidden="true">{{kuerzel .Wer.Name}}</span><span class="wername">{{.Wer.Name}}</span></span>
+<form method="post" action="/abmelden"><button class="knopf">Abmelden</button></form>{{end}}
+</div>
 </div></header>
 <main class="seite">{{template "inhalt" .Inhalt}}</main>
-<footer class="fuss"><p class="klein">Prototyp mit erfundenen Personen, Reisen und Belegen, ohne Anmeldung. Auslandsreisen werden ohne Grenzübertritt gerechnet. Freie Software unter der AGPL-3.0, <a href="https://github.com/Noschvie/reikos">Quellcode</a>.</p></footer>
+<footer class="fuss"><p class="klein">Prototyp, nur für Testdaten. Auslandsreisen werden ohne Grenzübertritt gerechnet. Freie Software unter der AGPL-3.0, <a href="https://github.com/Noschvie/reikos">Quellcode</a>.</p></footer>
 </body>
 </html>{{end}}
 
 {{define "fehler"}}{{with .}}<div class="hinweis fehler" role="alert"><span>{{.}}</span></div>{{end}}{{end}}
+
+{{define "balken"}}<svg class="balken" viewBox="0 0 1440 22" preserveAspectRatio="none" role="img" aria-label="Unterwegs von {{minuten .VonMin}} bis {{minuten .BisMin}}"><rect x="{{.VonMin}}" width="{{.Dauer}}" height="22"/><path d="M360 0V22M720 0V22M1080 0V22"/></svg>{{end}}

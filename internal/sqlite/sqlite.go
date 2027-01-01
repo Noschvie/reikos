@@ -43,6 +43,34 @@ CREATE TABLE belege (
 	datei  BLOB NOT NULL
 ) STRICT;
 CREATE INDEX belege_reise ON belege(reise);
+`, `
+CREATE TABLE benutzer (
+	id       INTEGER PRIMARY KEY,
+	anbieter TEXT NOT NULL,
+	kennung  TEXT NOT NULL,
+	name     TEXT NOT NULL,
+	rolle    TEXT NOT NULL,
+	UNIQUE (anbieter, kennung)
+) STRICT;
+CREATE TABLE sitzungen (
+	schluessel BLOB PRIMARY KEY, -- SHA-256 des Schlüssels im Cookie
+	benutzer   INTEGER NOT NULL REFERENCES benutzer(id),
+	ablauf     INTEGER NOT NULL  -- Unix-Sekunden
+) STRICT;
+CREATE TABLE verlauf (
+	id        INTEGER PRIMARY KEY AUTOINCREMENT,
+	reise     INTEGER NOT NULL REFERENCES reisen(id),
+	zeit      INTEGER NOT NULL,  -- Unix-Sekunden
+	benutzer  INTEGER NOT NULL REFERENCES benutzer(id),
+	nach      TEXT NOT NULL,
+	bemerkung TEXT NOT NULL
+) STRICT;
+CREATE INDEX verlauf_reise ON verlauf(reise);
+-- Reisen aus der Zeit vor der Anmeldung gehören niemandem. Abrechner sehen sie.
+ALTER TABLE reisen ADD COLUMN inhaber INTEGER REFERENCES benutzer(id);
+INSERT INTO benutzer (anbieter, kennung, name, rolle) SELECT 'alt', 'alt', 'Ohne Zuordnung', 'reisender' WHERE EXISTS (SELECT 1 FROM reisen);
+UPDATE reisen SET inhaber = (SELECT id FROM benutzer WHERE anbieter = 'alt');
+CREATE INDEX reisen_inhaber ON reisen(inhaber);
 `}
 
 const zeitFormat = "2006-01-02T15:04"
@@ -101,13 +129,14 @@ func (s *DB) aktualisiere() error {
 	return tx.Commit()
 }
 
-const spalten = `SELECT nummer, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung FROM reisen`
+const spalten = `SELECT r.nummer, r.stand, r.ziel, r.projekt, r.zweck, r.adresse, r.von, r.bis, r.fahrt, r.kilometer, r.naechtigung, r.berechnung, b.id, b.name, b.rolle
+	FROM reisen r JOIN benutzer b ON b.id = r.inhaber`
 
 func lies(zeile interface{ Scan(...any) error }) (reise.Reise, error) {
 	var r reise.Reise
 	var von, bis string
 	var ber []byte
-	err := zeile.Scan(&r.Nummer, &r.Stand, &r.Ziel, &r.Projekt, &r.Zweck, &r.Adresse, &von, &bis, &r.Antrag.Fahrt, &r.Kilometer, &r.Antrag.Naechtigung, &ber)
+	err := zeile.Scan(&r.Nummer, &r.Stand, &r.Ziel, &r.Projekt, &r.Zweck, &r.Adresse, &von, &bis, &r.Antrag.Fahrt, &r.Kilometer, &r.Antrag.Naechtigung, &ber, &r.Inhaber.ID, &r.Inhaber.Name, &r.Inhaber.Rolle)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, reise.ErrNichtGefunden
 	}
@@ -122,7 +151,7 @@ func lies(zeile interface{ Scan(...any) error }) (reise.Reise, error) {
 
 // Reisen liefert alle Reisen, die zuletzt angelegte zuerst.
 func (s *DB) Reisen(ctx context.Context) ([]reise.Reise, error) {
-	zeilen, err := s.db.QueryContext(ctx, spalten+" ORDER BY id DESC")
+	zeilen, err := s.db.QueryContext(ctx, spalten+" ORDER BY r.id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -145,15 +174,39 @@ func (s *DB) Reisen(ctx context.Context) ([]reise.Reise, error) {
 	return liste, err
 }
 
-// Reise liefert eine Reise samt Belegen.
+// Reise liefert eine Reise samt Belegen und Verlauf.
 func (s *DB) Reise(ctx context.Context, nr string) (reise.Reise, error) {
-	r, err := lies(s.db.QueryRowContext(ctx, spalten+" WHERE nummer = ?", nr))
+	r, err := lies(s.db.QueryRowContext(ctx, spalten+" WHERE r.nummer = ?", nr))
 	if err != nil {
 		return r, err
 	}
 	b, err := s.belege(ctx, nr)
+	if err != nil {
+		return r, err
+	}
 	r.Belege = b[nr]
+	r.Verlauf, err = s.verlauf(ctx, nr)
 	return r, err
+}
+
+func (s *DB) verlauf(ctx context.Context, nr string) ([]reise.Eintrag, error) {
+	zeilen, err := s.db.QueryContext(ctx, `SELECT v.zeit, b.name, v.nach, v.bemerkung FROM verlauf v
+		JOIN reisen r ON r.id = v.reise JOIN benutzer b ON b.id = v.benutzer WHERE r.nummer = ? ORDER BY v.id`, nr)
+	if err != nil {
+		return nil, err
+	}
+	defer zeilen.Close()
+	var l []reise.Eintrag
+	for zeilen.Next() {
+		var e reise.Eintrag
+		var zeit int64
+		if err := zeilen.Scan(&zeit, &e.Person, &e.Nach, &e.Bemerkung); err != nil {
+			return nil, err
+		}
+		e.Zeit = time.Unix(zeit, 0)
+		l = append(l, e)
+	}
+	return l, zeilen.Err()
 }
 
 // belege liest die Belege einer Reise oder, bei leerer Nummer, aller Reisen.
@@ -196,19 +249,56 @@ func (s *DB) Anlegen(ctx context.Context, r reise.Reise) (string, error) {
 		}
 		r.Nummer = fmt.Sprintf("%s%03d", vorsatz, letzte+1)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO reisen (nummer, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, r.Nummer, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
-		r.Von.Format(zeitFormat), r.Bis.Format(zeitFormat), r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber))
+	res, err := tx.ExecContext(ctx, `INSERT INTO reisen (nummer, stand, ziel, projekt, zweck, adresse, von, bis, fahrt, kilometer, naechtigung, berechnung, inhaber)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.Nummer, r.Stand, r.Ziel, r.Projekt, r.Zweck, r.Adresse,
+		r.Von.Format(zeitFormat), r.Bis.Format(zeitFormat), r.Antrag.Fahrt, r.Kilometer, r.Antrag.Naechtigung, string(ber), r.Inhaber.ID)
 	if err != nil {
+		return "", err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return "", err
+	}
+	if err := vermerke(ctx, tx, id, r.Inhaber.ID, r.Stand, ""); err != nil {
 		return "", err
 	}
 	return r.Nummer, tx.Commit()
 }
 
-// SetzeStand wechselt den Stand nur, wenn er noch "von" ist.
-func (s *DB) SetzeStand(ctx context.Context, nr string, von, nach reise.Stand) error {
-	res, err := s.db.ExecContext(ctx, "UPDATE reisen SET stand = ? WHERE nummer = ? AND stand = ?", nach, nr, von)
-	return s.geaendert(ctx, res, err, nr, von)
+func vermerke(ctx context.Context, tx *sql.Tx, reiseID, benutzer int64, nach reise.Stand, bemerkung string) error {
+	_, err := tx.ExecContext(ctx, "INSERT INTO verlauf (reise, zeit, benutzer, nach, bemerkung) VALUES (?,?,?,?,?)",
+		reiseID, time.Now().Unix(), benutzer, nach, bemerkung)
+	return err
+}
+
+// Wechsle ändert den Stand nur, wenn Stand und Verlauf noch so sind wie
+// erwartet, und vermerkt den Schritt in derselben Transaktion.
+func (s *DB) Wechsle(ctx context.Context, nr string, w reise.Wechsel) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id int64
+	var stand reise.Stand
+	var version int
+	err = tx.QueryRowContext(ctx, "SELECT id, stand, (SELECT count(*) FROM verlauf WHERE reise = reisen.id) FROM reisen WHERE nummer = ?", nr).Scan(&id, &stand, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return reise.ErrNichtGefunden
+	}
+	if err != nil {
+		return err
+	}
+	if stand != w.Von || version != w.Version {
+		return reise.ErrStand
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE reisen SET stand = ? WHERE id = ?", w.Nach, id); err != nil {
+		return err
+	}
+	if err := vermerke(ctx, tx, id, w.Person, w.Nach, w.Bemerkung); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // geaendert erklärt, warum eine Anweisung keine Zeile getroffen hat.

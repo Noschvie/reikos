@@ -60,7 +60,7 @@
 {{define "tage"}}<div id="tage">{{range .Ergebnis.Tage}}
 <div class="tag">
 <strong>{{wochentag .Datum}}</strong>
-<svg class="balken" viewBox="0 0 1440 22" preserveAspectRatio="none" role="img" aria-label="Unterwegs von {{minuten .VonMin}} bis {{minuten .BisMin}}"><rect x="{{.VonMin}}" width="{{.Dauer}}" height="22"/><path d="M360 0V22M720 0V22M1080 0V22"/></svg>
+{{template "balken" .}}
 <div class="mono">{{.Zwoelftel}}/12</div>
 <div class="essen"><label class="haken"><input type="checkbox" id="mittag-{{.Datum}}" name="mittag" value="{{.Datum}}"{{if .Essen.Mittag}} checked{{end}}>Mittagessen</label><label class="haken"><input type="checkbox" id="abend-{{.Datum}}" name="abend" value="{{.Datum}}"{{if .Essen.Abend}} checked{{end}}>Abendessen</label></div>
 <div class="betrag">{{.Betrag}}</div>

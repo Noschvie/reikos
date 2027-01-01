@@ -1,14 +1,20 @@
 {{define "inhalt"}}
 <div class="titel">
 <div>
-<div class="klein"><a href="/reisen">Meine Reisen</a> / <span class="mono">{{.Reise.Nummer}}</span></div>
+<div class="klein">{{if .Fremd}}<a href="/pruefung">Genehmigen und prüfen</a>{{else}}<a href="/reisen">Meine Reisen</a>{{end}} / <span class="mono">{{.Reise.Nummer}}</span></div>
 <div class="zeile"><h1>{{.Reise.Ziel}}, {{zeitraum .Reise.Von .Reise.Bis}}</h1><span class="marker {{.Reise.Stand}}">{{stand .Reise.Stand}}</span></div>
-<p class="klein">{{.Reise.Zweck}} · {{.Reise.Projekt}}{{with .Reise.Adresse}} · {{.}}{{end}}</p>
+<p class="klein">{{if .Fremd}}{{.Reise.Inhaber.Name}} · {{end}}{{.Reise.Zweck}} · {{.Reise.Projekt}}{{with .Reise.Adresse}} · {{.}}{{end}}</p>
 </div>
-{{if .Offen}}<form method="post" action="/reisen/{{.Reise.Nummer}}/einreichen"><button class="knopf haupt">Abrechnung einreichen</button></form>{{end}}
+{{if .Offen}}<form method="post" action="/reisen/{{.Reise.Nummer}}/einreichen"><input type="hidden" name="version" value="{{.Version}}"><button class="knopf haupt">Abrechnung einreichen</button></form>{{end}}
 </div>
 {{template "fehler" .Fehler}}
-{{if .Wartet}}<div class="hinweis"><span><b>Antrag liegt bei Petra Moser.</b> Im Prototyp kannst du die Genehmigung selbst auslösen.</span><form method="post" action="/reisen/{{.Reise.Nummer}}/genehmigen"><button class="knopf">Genehmigen</button></form></div>{{end}}
+{{with .Zuletzt}}<div class="hinweis{{if .Abgelehnt}} fehler{{end}}"><span><b>{{.Person}}:</b> {{.Bemerkung}}</span></div>{{end}}
+{{if .Entscheiden}}<section class="karte"><h2>{{if .Wartet}}Antrag genehmigen{{else}}Abrechnung prüfen{{end}}</h2>
+<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/entscheidung">
+<input type="hidden" name="version" value="{{.Version}}">
+<div class="feld"><label for="bemerkung">Bemerkung (nötig beim {{if .Wartet}}Ablehnen{{else}}Zurückgeben{{end}})</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
+<div class="zeile">{{if .Wartet}}<button class="knopf haupt" name="schritt" value="genehmigen">Genehmigen</button><button class="knopf" name="schritt" value="ablehnen">Ablehnen</button>{{else}}<button class="knopf haupt" name="schritt" value="abschliessen">Prüfung abschließen</button><button class="knopf" name="schritt" value="zurueckgeben">Zurückgeben</button>{{end}}</div>
+</form></section>{{end}}
 {{if .Offen}}{{with .Fehlende}}<div class="hinweis"><span><b>Noch kein Beleg:</b> {{.}}. Einreichen geht trotzdem, etwa wenn die Firma direkt bezahlt hat.</span></div>{{end}}{{end}}
 <section class="kacheln" aria-label="Beträge dieser Reise">
 {{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>
@@ -44,6 +50,14 @@
 {{end}}
 </div>
 {{end}}
+
+<section class="karte plan"><h2>Tagesplan</h2>
+{{range .Reise.Berechnung.Tage}}<div class="tag fest"><strong>{{wochentag .Datum}}</strong>{{template "balken" .}}<div class="mono">{{.Zwoelftel}}/12</div>
+<div class="essen klein">{{minuten .VonMin}} bis {{minuten .BisMin}}{{if .Essen.Mittag}} · Mittagessen gestellt{{end}}{{if .Essen.Abend}} · Abendessen gestellt{{end}}</div><div class="betrag">{{.Betrag}}</div></div>
+{{end}}</section>
+{{with .Reise.Verlauf}}<section class="karte"><h2>Verlauf</h2><ol class="verlauf">
+{{range schritte .}}<li><span>{{.Name}}{{with .Bemerkung}}: {{.}}{{end}}</span><span class="klein">{{.Person}}, {{zeitpunkt .Zeit}}</span></li>
+{{end}}</ol></section>{{end}}
 {{end}}
 
 {{define "belegfelder"}}

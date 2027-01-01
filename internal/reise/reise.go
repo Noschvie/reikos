@@ -18,6 +18,8 @@ const (
 	Beantragt   Stand = "beantragt"
 	Genehmigt   Stand = "genehmigt"
 	Eingereicht Stand = "eingereicht"
+	Geprueft    Stand = "geprueft"
+	Abgelehnt   Stand = "abgelehnt"
 	Bezahlt     Stand = "bezahlt" // in dieser Version nur in den Beispieldaten
 )
 
@@ -26,7 +28,39 @@ var (
 	ErrNichtGefunden = errors.New("nicht gefunden")
 	// ErrStand: Der Schritt passt nicht zum aktuellen Stand der Reise.
 	ErrStand = errors.New("im aktuellen Stand der Reise nicht möglich")
+	// ErrVerboten: Die Person darf diesen Schritt nicht ausführen.
+	ErrVerboten = errors.New("nicht erlaubt")
 )
+
+// Rolle bestimmt, was eine Person darf.
+type Rolle string
+
+const (
+	// Reisender sieht und bearbeitet nur eigene Reisen.
+	Reisender Rolle = "reisender"
+	// Abrechner sieht alle Reisen, genehmigt und prüft fremde und hat wie
+	// alle auch eigene.
+	Abrechner Rolle = "abrechner"
+)
+
+// Gueltig sagt, ob es die Rolle gibt.
+func (r Rolle) Gueltig() bool { return r == Reisender || r == Abrechner }
+
+// Benutzer ist eine angemeldete Person.
+type Benutzer struct {
+	ID    int64
+	Name  string
+	Rolle Rolle
+}
+
+// Eintrag ist ein Schritt im Verlauf einer Reise. Einträge werden nur
+// angefügt, nie geändert.
+type Eintrag struct {
+	Zeit      time.Time
+	Person    string
+	Nach      Stand
+	Bemerkung string
+}
 
 // Ziel ist ein auswählbarer Zielort.
 type Ziel struct {
@@ -65,11 +99,13 @@ type Antrag struct {
 
 // Reise ist eine gespeicherte Reise samt ihrer festgehaltenen Berechnung.
 type Reise struct {
-	Nummer string
-	Stand  Stand
+	Nummer  string
+	Stand   Stand
+	Inhaber Benutzer
 	Antrag
 	Berechnung regeln.Ergebnis
 	Belege     []Beleg // ohne Dateiinhalt
+	Verlauf    []Eintrag
 }
 
 // Erstattung ist die Summe aus Pauschalen und Belegen.
@@ -135,15 +171,27 @@ func (b Beleg) Umsatzsteuer() regeln.Cent {
 	return regeln.Cent((2*int64(b.Betrag)*int64(b.Steuer) + n) / (2 * n))
 }
 
-// Speicher legt Reisen ab. Änderungen an Belegen und am Stand prüfen den
-// erwarteten Stand in derselben Datenbankanweisung und liefern sonst ErrStand.
+// Wechsel beschreibt einen Übergang im Ablauf.
+type Wechsel struct {
+	Von, Nach Stand
+	// Version ist die Länge des Verlaufs, den die Person vor sich hatte.
+	// So wird nichts genehmigt, was sich inzwischen geändert hat.
+	Version   int
+	Person    int64
+	Bemerkung string
+}
+
+// Speicher legt Reisen ab. Rechte prüft der Dienst, nicht der Speicher.
+// Änderungen an Belegen und am Stand prüfen den erwarteten Stand in derselben
+// Transaktion und liefern sonst ErrStand.
 type Speicher interface {
+	// Reisen liefert alle Reisen ohne Verlauf, die neueste zuerst.
 	Reisen(ctx context.Context) ([]Reise, error)
 	Reise(ctx context.Context, nummer string) (Reise, error)
-	// Anlegen vergibt die nächste freie Nummer im Jahr des Reisebeginns,
-	// wenn r.Nummer leer ist.
+	// Anlegen speichert r für r.Inhaber und beginnt den Verlauf. Ist r.Nummer
+	// leer, vergibt es die nächste freie Nummer im Jahr des Reisebeginns.
 	Anlegen(ctx context.Context, r Reise) (nummer string, err error)
-	SetzeStand(ctx context.Context, nummer string, von, nach Stand) error
+	Wechsle(ctx context.Context, nummer string, w Wechsel) error
 
 	BelegAnlegen(ctx context.Context, nummer string, erlaubt Stand, b Beleg, datei []byte) (int64, error)
 	BelegAendern(ctx context.Context, nummer string, erlaubt Stand, b Beleg) error
