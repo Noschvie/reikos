@@ -30,6 +30,7 @@ services:
       EMAIL_ABRECHNUNG: "${EMAIL_ABRECHNUNG:-}"
       EMAIL_A1: "${EMAIL_A1-a1@example.com}"
       BASIS_URL: "${BASIS_URL:-http://localhost:${PORT:-8080}}"
+      BRANDING: /branding
       TMPDIR: /tmp
       PGHOST: db
       PGUSER: reikos
@@ -48,6 +49,13 @@ services:
         condition: service_completed_successfully
     ports:
       - "${PORT:-8080}:8080"
+    volumes:
+      # Logo und Firmendaten für die PDF, siehe branding/README.md
+      - type: bind
+        source: ./branding
+        target: /branding
+        read_only: true
+        bind: *bind
     tmpfs:
       - /tmp
     read_only: true

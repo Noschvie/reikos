@@ -6,7 +6,10 @@ package trip_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -345,6 +348,34 @@ func TestErstattungUndFehlendeBelege(t *testing.T) {
 		}
 		if got := r.Fehlende(); !reflect.DeepEqual(got, f.fehlende) {
 			t.Errorf("%s: fehlende %v, erwartet %v", f.name, got, f.fehlende)
+		}
+	}
+}
+
+// Was zurückgegeben oder wieder geöffnet wurde, gilt nicht mehr als Freigabe.
+func TestFreigaben(t *testing.T) {
+	for _, f := range []struct {
+		verlauf []trip.Stand
+		gueltig []int // Stellen im Verlauf
+	}{
+		{nil, nil},
+		{[]trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Genehmigt, trip.Eingereicht, trip.Eingereicht, trip.Geprueft}, []int{1, 3, 5}},
+		{[]trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Eingereicht, trip.Genehmigt, trip.Genehmigt, trip.Eingereicht, trip.Geprueft}, []int{1, 5, 6}},
+		{[]trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Eingereicht, trip.Geprueft, trip.Eingereicht}, []int{1, 2}},
+		{[]trip.Stand{trip.Beantragt, trip.Genehmigt, trip.Eingereicht, trip.Geprueft, trip.Eingereicht, trip.Genehmigt, trip.Eingereicht, trip.Geprueft, trip.Bezahlt}, []int{1, 6, 7, 8}},
+		{[]trip.Stand{trip.Beantragt, trip.Abgelehnt, trip.Beantragt, trip.Genehmigt, trip.Eingereicht}, []int{3, 4}},
+	} {
+		var r trip.Reise
+		for i, s := range f.verlauf {
+			r.Verlauf = append(r.Verlauf, trip.Eintrag{Nach: s, Bemerkung: fmt.Sprint(i)})
+		}
+		var ist []int
+		for _, e := range r.Freigaben() {
+			n, _ := strconv.Atoi(e.Bemerkung)
+			ist = append(ist, n)
+		}
+		if !slices.Equal(ist, f.gueltig) {
+			t.Errorf("%v: %v statt %v", f.verlauf, ist, f.gueltig)
 		}
 	}
 }

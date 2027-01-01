@@ -7,6 +7,7 @@
 <div class="zeile"><h1>{{.Reise.Ziel}}, {{zeitraum .Reise.Von .Reise.Bis}}</h1><span class="marker {{.Reise.Stand}}">{{stand .Reise.Stand}}</span></div>
 <p class="klein">{{if .Fremd}}{{.Reise.Inhaber.Name}} · {{end}}{{.Reise.Zweck}} · {{.Reise.Projekt}}{{with .Reise.Adresse}} · {{.}}{{end}}</p>
 </div>
+{{if .Reise.Stand.Abgerechnet}}<a class="knopf" href="/reisen/{{.Reise.Nummer}}/abrechnung.pdf" target="_blank" rel="noopener">Abrechnung als PDF</a>{{end}}
 </div>
 {{template "fehler" .Fehler}}
 {{with .Zuletzt}}<div class="hinweis{{if .Abgelehnt}} fehler{{end}}"><span><b>{{.Person}}:</b> {{.Bemerkung}}</span></div>{{end}}

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Noschvie/reikos/internal/auth"
+	"github.com/Noschvie/reikos/internal/pdf"
 	"github.com/Noschvie/reikos/internal/rules"
 	"github.com/Noschvie/reikos/internal/trip"
 )
@@ -51,6 +52,8 @@ type Server struct {
 	Dienst *trip.Dienst
 	// Anmeldung stellt fest, wer anfragt.
 	Anmeldung *auth.Dienst
+	// Auftritt ist das Aussehen der PDF.
+	Auftritt pdf.Auftritt
 	// SichereCookies verlangt HTTPS für das Sitzungscookie.
 	SichereCookies bool
 	// NachAnmeldung wird, falls gesetzt, nach jeder Anmeldung aufgerufen.
@@ -74,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /reisen/vorschau", s.vorschau)
 	m.HandleFunc("POST /reisen", s.beantrage)
 	m.HandleFunc("GET /reisen/{nr}", s.reise)
+	m.HandleFunc("GET /reisen/{nr}/abrechnung.pdf", s.abrechnungPDF)
 	m.HandleFunc("GET /reisen/{nr}/bearbeiten", s.bearbeiten)
 	m.HandleFunc("POST /reisen/{nr}/bearbeiten", s.aendern)
 	m.HandleFunc("POST /reisen/{nr}/bearbeiten/vorschau", s.aendernVorschau)

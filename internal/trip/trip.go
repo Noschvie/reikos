@@ -50,6 +50,10 @@ func (s Stand) Ueberarbeitbar() bool { return s == Abgelehnt || s == Zurueckgezo
 // Entfallen: Aus dieser Reise wird nichts mehr, oder erst nach neuem Senden.
 func (s Stand) Entfallen() bool { return s == Storniert || s.Ueberarbeitbar() }
 
+// Abgerechnet: Die Abrechnung ist eingereicht oder schon geprüft, ihre Beträge
+// stehen fest.
+func (s Stand) Abgerechnet() bool { return s == Eingereicht || s == Geprueft || s == Bezahlt }
+
 // Rolle bestimmt, was eine Person darf.
 type Rolle string
 
@@ -154,6 +158,28 @@ func (r Reise) Erstattung() rules.Cent {
 		return 0
 	}
 	return r.Berechnung.Pauschalen() + r.Belegsumme()
+}
+
+// Freigaben liefert je Schritt den letzten gültigen Eintrag: genehmigt,
+// eingereicht, geprüft und ausbezahlt. Was zurückgegeben oder wieder geöffnet
+// wurde, zählt nicht mehr.
+func (r Reise) Freigaben() []Eintrag {
+	var l []Eintrag
+	vorher := Stand("")
+	for _, e := range r.Verlauf {
+		rang := slices.Index([]Stand{Genehmigt, Eingereicht, Geprueft, Bezahlt}, e.Nach)
+		switch {
+		case e.Nach == vorher: // nur Angaben geändert
+		case rang < 0:
+			l = nil
+		case rang < len(l): // zurückgegeben oder wieder geöffnet
+			l = l[:rang+1]
+		default:
+			l = append(l, e)
+		}
+		vorher = e.Nach
+	}
+	return l
 }
 
 // Belegsumme zählt alle Belege zusammen.

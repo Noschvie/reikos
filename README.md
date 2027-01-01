@@ -116,6 +116,24 @@ In der `.env` eintragen: `ZAHLUNG_TAGGELD=35,00` und `VORSTEUER_TAGGELD=ja`, dan
 
 Danach die beiden Werte in der `.env` zurücksetzen. Die Testreise behält ihre Beträge.
 
+### Abrechnung als PDF testen
+
+Ab dem Einreichen gibt es auf der Seite der Reise **Abrechnung als PDF**, für die reisende Person und für Abrechner.
+
+1. **`reisender`:** Die Reise **Linz** vom Dezember 2026 öffnen, **Abrechnung als PDF**. Es erscheint das neutrale Layout.
+2. Am Server die erfundene Musterfirma einsetzen: `cp branding.example/* branding/`, dann `docker compose restart reikos`. Dasselbe PDF trägt jetzt Logo, Farbe und Firmendaten.
+3. **`reisender`:** In der Reise **Salzburg** ein Foto vom Handy und ein PDF als Belege hinzufügen, einreichen, PDF öffnen. Beide stehen hinten, jeder auf einer eigenen Seite. Oben steht **Noch nicht geprüft**.
+4. **`abrechner`:** **Prüfung abschließen**, PDF öffnen. Der Hinweis ist weg, unter **Freigaben** steht die Prüfung.
+
+## Abrechnung als PDF
+
+Die erste Seite zeigt die Reise, die Erstattung mit steuerfreiem und steuerpflichtigem Teil, das Taggeld nach Tagen, die Liste der Belege und die Freigaben. Dahinter kommen die Belege. Vorsteuer und Bemerkungen stehen nicht darin. Das PDF entsteht bei jedem Aufruf neu und wird nicht gespeichert.
+
+**Firmenauftritt:** Logo, Hausschrift, Farbe und Firmendaten liegen am Server im Ordner `branding`, den Git ignoriert. Was hineingehört, steht in [branding/README.md](branding/README.md). Ohne Dateien gilt ein neutrales Layout.
+
+- Fotos werden auf rund 200 dpi verkleinert, die Originale bleiben in reikos. Von langen PDF erscheinen die ersten 30 Seiten.
+- Ein Beleg, der sich nicht lesen lässt (beschädigt oder mit Passwort), fehlt im PDF. An seiner Stelle steht ein Hinweis.
+
 ## Anmeldung
 
 Die Rolle kommt aus den LDAP-Gruppen (`LDAP_GRUPPE_REISENDE`, `LDAP_GRUPPE_ABRECHNER`) und wird bei jeder Anmeldung neu gelesen. Wer in keiner der beiden Gruppen ist, kommt nicht hinein. Konten hängen an der festen Kennung im Verzeichnis (`entryUUID`), nicht an Name oder E-Mail-Adresse. Eine Sitzung gilt 12 Stunden. Nach zehn Fehlversuchen ist ein Benutzername bis zu fünf Minuten gesperrt.
@@ -165,6 +183,7 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 | `internal/auth` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
 | `internal/mail` | Versand des Postausgangs über SMTP |
 | `internal/postgres` | Speicherung. Migrationen in `migrations/`, sie laufen beim Start |
+| `internal/pdf` | Setzt die Abrechnung samt Belegen als PDF, liest den Firmenauftritt |
 | `internal/web` | Oberfläche (HTML vom Server, wenig JavaScript ohne Framework) |
 | `internal/sample` | Erfundene Reisen und Belege |
 
@@ -270,7 +289,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 
 ## Fremde Bestandteile
 
-Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LICENSE.txt`), die Go-Module `pgx` und `go-ldap` unter der MIT-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
+Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LICENSE.txt`, für die PDF `internal/pdf/fonts/GEIST-LICENSE.txt`), die Go-Module `pgx`, `go-ldap` und `fpdf` unter der MIT-Lizenz, `pdfcpu` unter der Apache-Lizenz 2.0, `oksvg`, `rasterx` und `golang.org/x/image` unter der BSD-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
 
 ## Lizenz
 
