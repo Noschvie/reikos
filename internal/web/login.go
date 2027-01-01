@@ -75,11 +75,7 @@ func (s *Server) anmelden(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.SetCookie(w, s.cookie(schluessel, int(auth.Dauer.Seconds())))
-	ziel := "/reisen"
-	if b.Rolle == trip.Abrechner {
-		ziel = "/pruefung"
-	}
-	http.Redirect(w, r, ziel, http.StatusSeeOther)
+	http.Redirect(w, r, startseite(b), http.StatusSeeOther)
 }
 
 func (s *Server) abmelden(w http.ResponseWriter, r *http.Request) {

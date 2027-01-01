@@ -71,10 +71,16 @@ textarea.eingabe{height:auto;padding:7px 9px;resize:vertical}
 .hinweis.fehler{border-color:var(--er);background:var(--erb);color:var(--erf)}
 
 .kacheln{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
-.kacheln>div{background:var(--s1);border:1px solid var(--ln);border-radius:10px;padding:12px 14px}
+.kacheln.drei{grid-template-columns:repeat(3,minmax(0,1fr))}
+.kacheln>a{color:inherit;text-decoration:none}
+.kacheln>a:hover{border-color:var(--ctl)}
+.kacheln>div,.kacheln>a{background:var(--s1);border:1px solid var(--ln);border-radius:10px;padding:12px 14px}
 .kacheln b{display:block;font-size:26px;line-height:1.25;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .kacheln .summe{background:var(--acb);border-color:var(--ac)}
 .kacheln .summe .klein{color:var(--acf)}
+
+.abschnitt{display:flex;flex-direction:column;gap:10px;scroll-margin-top:16px}
+.merkmale{display:flex;flex-wrap:wrap;gap:4px}
 
 /* Auswahl als Schalterleiste: echte Radioknöpfe, daher mit Pfeiltasten bedienbar */
 .wahl{display:flex;gap:2px;padding:2px;border-radius:9px;background:var(--s3)}
@@ -184,8 +190,8 @@ form:has(#ausland:checked) .inland-beleg{display:none}
   h2{font-size:17px}
   .nur-tisch{display:none!important}
   .kopf>div{flex-wrap:wrap;gap:0 12px;padding-top:4px}
-  .kopf nav{order:3;flex:1 0 100%}
-  .kopf nav a{height:46px}
+  .kopf nav{order:3;flex:1 0 100%;flex-wrap:wrap}
+  .kopf nav a{flex:none;height:46px}
   .wername{display:none}
   .nur-handy{display:flex}
   .aktionen{flex-direction:column;gap:10px}

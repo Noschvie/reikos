@@ -282,6 +282,8 @@ type Speicher interface {
 	// Reisen liefert alle Reisen ohne Verlauf, die neueste zuerst.
 	Reisen(ctx context.Context) ([]Reise, error)
 	Reise(ctx context.Context, nummer string) (Reise, error)
+	// Beginne sagt je Nummer, seit wann die Reise in ihrem Stand ist.
+	Beginne(ctx context.Context) (map[string]Beginn, error)
 	// Anlegen speichert r für r.Inhaber und beginnt den Verlauf. Ist r.Nummer
 	// leer, vergibt es die nächste freie Nummer im Jahr des Reisebeginns.
 	Anlegen(ctx context.Context, r Reise) (nummer string, err error)

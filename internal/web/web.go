@@ -35,7 +35,7 @@ var vorlagenDateien embed.FS
 
 const maxDatei = 10 << 20
 
-var vorlagen = ladeVorlagen("login", "report", "list", "new", "review", "trip", "error")
+var vorlagen = ladeVorlagen("login", "dashboard", "report", "list", "new", "review", "trip", "error")
 
 func ladeVorlagen(namen ...string) map[string]*template.Template {
 	m := map[string]*template.Template{}
@@ -65,7 +65,10 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	// Alles in m verlangt eine Anmeldung, auch später ergänzte Adressen.
 	m := http.NewServeMux()
-	m.Handle("GET /{$}", http.RedirectHandler("/reisen", http.StatusSeeOther))
+	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, startseite(werFragt(r)), http.StatusSeeOther)
+	})
+	m.HandleFunc("GET /uebersicht", s.uebersicht)
 	m.HandleFunc("GET /reisen", s.liste)
 	m.HandleFunc("GET /reisen/neu", s.neu)
 	m.HandleFunc("POST /reisen/vorschau", s.vorschau)

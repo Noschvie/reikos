@@ -58,13 +58,25 @@ docker compose up -d
 ### Testablauf
 
 1. **`reisender`:** **Neue Reise**, Zweck eintragen, im Tagesplan ein Essen anhaken, **Zur Genehmigung senden**.
-2. **`abrechner`:** unter **Prüfen** die Reise öffnen, **Genehmigen**.
+2. **`abrechner`:** Nach der Anmeldung erscheint die **Übersicht**. Unter **Anträge genehmigen** die Reise öffnen, **Genehmigen**.
 3. **`reisender`:** Reise öffnen, **Reisedaten anpassen**, die Rückkehr zwei Stunden später eintragen und speichern. Das Taggeld ist neu gerechnet, unter **Verlauf** stehen alter und neuer Wert.
 4. **`reisender`:** Einen Beleg hinzufügen, eine Bemerkung schreiben, **Abrechnung einreichen**. Zeiten und Belege lassen sich danach nicht mehr ändern.
 5. **`abrechner`:** Reise öffnen. Oben stehen die Bemerkung und was **seit der Genehmigung geändert** wurde. Selbst eine Bemerkung schreiben, **Zurückgeben**.
 6. **`reisender`:** Die Bemerkung steht oben. Beleg ändern, noch einmal einreichen. Die Änderung am Beleg steht im Verlauf.
 7. **`abrechner`:** **Prüfung abschließen**. Unter **Verlauf** stehen alle Schritte mit Person und Zeit.
 8. **`abrechner`:** Selbst eine Reise anlegen. Die Schaltfläche zum Genehmigen fehlt.
+
+### Übersicht für Abrechner
+
+Sie zeigt nur Reisen der anderen, und nur solche, bei denen noch etwas zu tun ist:
+
+| Liste | Inhalt | Hervorgehoben |
+|---|---|---|
+| Anträge genehmigen | Der früheste Reisebeginn zuerst | Beginn binnen 7 Tagen oder schon vorbei |
+| Abrechnungen prüfen | Die am längsten wartende zuerst, mit Hinweis auf fehlende Belege | Steuerliche Frist am Einsatzort überschritten (5, 15 oder 183 Tage) |
+| Noch nicht eingereicht | Genehmigte Reisen, die vorbei sind, die älteste zuerst, mit dem Ende der Einreichfrist | Frist endet binnen 7 Tagen oder ist abgelaufen |
+
+Die Abrechnung muss spätestens 6 Wochen nach dem Ende der Reise eingereicht sein. Der letzte Tag zählt noch dazu. Danach bleibt das Einreichen möglich, die Übersicht weist nur darauf hin. Reisende sehen die Frist unter **Meine Reisen**, sobald die Reise vorbei ist. Alle Reisen samt den erledigten stehen unter **Prüfen**.
 
 ### Auslandsreise testen
 
