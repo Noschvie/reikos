@@ -421,3 +421,54 @@ func TestSteuer(t *testing.T) {
 		t.Errorf("Auswertung als Reisender: %d", status)
 	}
 }
+
+// Nach der Genehmigung lassen sich die tatsächlichen Zeiten eintragen. Der
+// Abrechner sieht, was gegenüber der Genehmigung anders ist.
+func TestReisedatenAnpassen(t *testing.T) {
+	h := server(t)
+	rene, anna := browser(t, h, "reisender"), browser(t, h, "abrechner")
+	const nr = "/reisen/R-2027-003"
+	schicke(t, rene, h.URL+"/reisen", formular())
+	if status, _ := lade(t, rene, h.URL+nr+"/bearbeiten"); status != http.StatusConflict {
+		t.Errorf("vor der Genehmigung: %d", status)
+	}
+	schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("genehmigen", "1", ""))
+	status, text := lade(t, rene, h.URL+nr+"/bearbeiten")
+	if status != http.StatusOK {
+		t.Fatalf("Formular: %d", status)
+	}
+	enthaelt(t, text, `action="/reisen/R-2027-003/bearbeiten"`, `data-vorschau="/reisen/R-2027-003/bearbeiten/vorschau"`, `name="version" value="2"`,
+		`href="/reisen/R-2027-003"`, "Änderungen speichern", `id="mittag-2027-01-19" name="mittag" value="2027-01-19" checked`, "&lt;b&gt;Workshop")
+	if strings.Contains(text, `name="zweck"`) || strings.Contains(text, "Zur Genehmigung senden") {
+		t.Error("Genehmigtes lässt sich ändern")
+	}
+	if status, _ := lade(t, anna, h.URL+nr+"/bearbeiten"); status != http.StatusForbidden {
+		t.Errorf("Abrechner: %d", status)
+	}
+
+	f := formular()
+	f.Set("version", "2")
+	f.Set("ziel", "Paris")
+	f.Set("bis_zeit", "19:10")
+	_, text = schicke(t, rene, h.URL+nr+"/bearbeiten/vorschau", f)
+	enthaelt(t, text, "Graz, 18. bis 20. Jänner 2027", "Änderungen speichern")
+	f.Set("bis_tag", "2027-01-10")
+	status, text = schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	if status != http.StatusUnprocessableEntity {
+		t.Errorf("Rückkehr vor der Abfahrt: %d", status)
+	}
+	enthaelt(t, text, "Nicht gespeichert.", `value="2027-01-10"`)
+	f.Set("bis_tag", "2027-01-20")
+	_, text = schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	enthaelt(t, text, "Angaben geändert", "Rückkehr: 20.1.2027, 15:10 → 20.1.2027, 19:10")
+
+	schicke(t, rene, h.URL+nr+"/einreichen", url.Values{"version": {"3"}, "bemerkung": {"Zug <verspätet>"}})
+	_, text = lade(t, anna, h.URL+nr)
+	enthaelt(t, text, "Seit der Genehmigung geändert", "</b> Zug &lt;verspätet&gt;")
+	schicke(t, anna, h.URL+nr+"/entscheidung", entscheidung("zurueckgeben", "4", "Ticket fehlt"))
+	f.Set("version", "5")
+	f.Set("bis_zeit", "18:10")
+	// Der Grund bleibt oben stehen, auch nach einer Änderung.
+	_, text = schicke(t, rene, h.URL+nr+"/bearbeiten", f)
+	enthaelt(t, text, "</b> Ticket fehlt")
+}

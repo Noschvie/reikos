@@ -92,22 +92,15 @@ func route(a Antrag) ([]rules.Halt, error) {
 }
 
 // Beantrage prüft und speichert eine neue Reise. Die Berechnung wird mit
-// gespeichert und danach nicht mehr verändert.
+// gespeichert und ändert sich nur, wenn die reisende Person die Angaben ändert.
 func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, error) {
 	e, err := d.Berechne(a)
 	if err != nil {
 		return "", err
 	}
 	a.Zweck, a.Adresse, a.Ziel = strings.TrimSpace(a.Zweck), strings.TrimSpace(a.Adresse), strings.TrimSpace(a.Ziel)
-	a.Weitere = slices.Clone(a.Weitere)
-	for i := range a.Weitere {
-		w := &a.Weitere[i]
-		if w.Ort = strings.TrimSpace(w.Ort); a.Ausland() && (w.Ort == "" || zuLang(w.Ort)) {
-			return "", fehler("Bitte jeden weiteren Ort benennen, mit höchstens 200 Zeichen.")
-		}
-	}
 	switch {
-	case slices.ContainsFunc(append([]string{a.Ziel, a.Zweck, a.Adresse}, orte(a)...), unlesbar):
+	case slices.ContainsFunc([]string{a.Ziel, a.Zweck, a.Adresse}, unlesbar):
 		return "", errUnlesbar
 	case a.Ziel == "" || zuLang(a.Ziel):
 		return "", fehler("Bitte den Zielort angeben, mit höchstens 200 Zeichen.")
@@ -120,21 +113,34 @@ func (d *Dienst) Beantrage(ctx context.Context, b Benutzer, a Antrag) (string, e
 	case a.Ausland() && a.Adresse == "":
 		return "", fehler("Bitte Name und Adresse am Zielort angeben.")
 	}
-	if !a.Ausland() {
-		a.Adresse, a.Ausreise, a.Einreise, a.Weitere = "", time.Time{}, time.Time{}, nil
+	if a, err = bereinige(a); err != nil {
+		return "", err
 	}
-	if a.Fahrt != rules.Privatauto {
-		a.Kilometer = 0
-	}
-	a.Essen = nil // steht je Reisetag in der Berechnung
 	return d.speicher.Anlegen(ctx, Reise{Stand: Beantragt, Inhaber: b, Antrag: a, Berechnung: e})
 }
 
-func orte(a Antrag) (l []string) {
-	for _, w := range a.Weitere {
-		l = append(l, w.Ort)
+// bereinige prüft die weiteren Orte und entfernt, was nicht zur Art der Reise
+// passt.
+func bereinige(a Antrag) (Antrag, error) {
+	a.Essen = nil // steht je Reisetag in der Berechnung
+	if a.Fahrt != rules.Privatauto {
+		a.Kilometer = 0
 	}
-	return l
+	if !a.Ausland() {
+		a.Adresse, a.Ausreise, a.Einreise, a.Weitere = "", time.Time{}, time.Time{}, nil
+		return a, nil
+	}
+	a.Weitere = slices.Clone(a.Weitere)
+	for i := range a.Weitere {
+		w := &a.Weitere[i]
+		if w.Ort = strings.TrimSpace(w.Ort); w.Ort == "" || zuLang(w.Ort) {
+			return a, fehler("Bitte jeden weiteren Ort benennen, mit höchstens 200 Zeichen.")
+		}
+		if unlesbar(w.Ort) {
+			return a, errUnlesbar
+		}
+	}
+	return a, nil
 }
 
 func zuLang(s string) bool { return utf8.RuneCountInString(s) > 200 }
@@ -238,21 +244,33 @@ func (d *Dienst) Entscheide(ctx context.Context, b Benutzer, nr string, e Entsch
 	if (e == Ablehnen || e == Zurueckgeben) && w.Bemerkung == "" {
 		return fehler("Bitte eine Bemerkung angeben, damit klar ist, was zu tun ist.")
 	}
-	if unlesbar(w.Bemerkung) {
-		return errUnlesbar
-	}
-	if utf8.RuneCountInString(w.Bemerkung) > 1000 {
-		return fehler("Die Bemerkung darf höchstens 1000 Zeichen haben.")
+	if err := pruefeBemerkung(w.Bemerkung); err != nil {
+		return err
 	}
 	return d.speicher.Wechsle(ctx, nr, w)
 }
 
-// ReicheEin übergibt die Abrechnung zur Prüfung. Danach sind Belege gesperrt.
-func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int) error {
+func pruefeBemerkung(s string) error {
+	if unlesbar(s) {
+		return errUnlesbar
+	}
+	if utf8.RuneCountInString(s) > 1000 {
+		return fehler("Die Bemerkung darf höchstens 1000 Zeichen haben.")
+	}
+	return nil
+}
+
+// ReicheEin übergibt die Abrechnung zur Prüfung, auf Wunsch mit einer
+// Bemerkung. Danach sind Angaben und Belege gesperrt.
+func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int, bemerkung string) error {
 	if _, err := d.erlaubt(ctx, b, nr, DarfBearbeiten); err != nil {
 		return err
 	}
-	return d.speicher.Wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID})
+	bemerkung = strings.TrimSpace(bemerkung)
+	if err := pruefeBemerkung(bemerkung); err != nil {
+		return err
+	}
+	return d.speicher.Wechsle(ctx, nr, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung})
 }
 
 const maxPositionen = 6
@@ -323,7 +341,7 @@ func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, 
 	if !slices.Contains([]string{"image/jpeg", "image/png", "application/pdf"}, b.Typ) {
 		return 0, fehler("Bitte ein Foto (JPEG oder PNG) oder ein PDF auswählen.")
 	}
-	return d.speicher.BelegAnlegen(ctx, nr, Genehmigt, b, datei)
+	return d.speicher.BelegAnlegen(ctx, nr, belegvermerk(r, wer, nil, &b), b, datei)
 }
 
 // BelegAendern ändert die Angaben zu einem Beleg, nicht die Datei.
@@ -335,15 +353,37 @@ func (d *Dienst) BelegAendern(ctx context.Context, wer Benutzer, nr string, b Be
 	if err := d.pruefeBeleg(&b, r); err != nil {
 		return err
 	}
-	return d.speicher.BelegAendern(ctx, nr, Genehmigt, b)
+	alt, err := r.beleg(b.ID)
+	if err != nil {
+		return err
+	}
+	return d.speicher.BelegAendern(ctx, nr, belegvermerk(r, wer, alt, &b), b)
 }
 
 // BelegLoeschen entfernt einen Beleg, solange die Reise nicht eingereicht ist.
 func (d *Dienst) BelegLoeschen(ctx context.Context, wer Benutzer, nr string, id int64) error {
-	if _, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten); err != nil {
+	r, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten)
+	if err != nil {
 		return err
 	}
-	return d.speicher.BelegLoeschen(ctx, nr, Genehmigt, id)
+	alt, err := r.beleg(id)
+	if err != nil {
+		return err
+	}
+	return d.speicher.BelegLoeschen(ctx, nr, belegvermerk(r, wer, alt, nil), id)
+}
+
+// beleg sucht einen Beleg dieser Reise. Außerhalb der Erfassung gilt ErrStand,
+// auch wenn es den Beleg nicht gibt.
+func (r Reise) beleg(id int64) (*Beleg, error) {
+	if r.Stand != Genehmigt {
+		return nil, ErrStand
+	}
+	i := slices.IndexFunc(r.Belege, func(b Beleg) bool { return b.ID == id })
+	if i < 0 {
+		return nil, ErrNichtGefunden
+	}
+	return &r.Belege[i], nil
 }
 
 // BelegDatei liefert das Belegbild an alle, die die Reise sehen dürfen.

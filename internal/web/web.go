@@ -71,6 +71,9 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /reisen/vorschau", s.vorschau)
 	m.HandleFunc("POST /reisen", s.beantrage)
 	m.HandleFunc("GET /reisen/{nr}", s.reise)
+	m.HandleFunc("GET /reisen/{nr}/bearbeiten", s.bearbeiten)
+	m.HandleFunc("POST /reisen/{nr}/bearbeiten", s.aendern)
+	m.HandleFunc("POST /reisen/{nr}/bearbeiten/vorschau", s.aendernVorschau)
 	m.HandleFunc("POST /reisen/{nr}/einreichen", s.einreichen)
 	m.HandleFunc("POST /reisen/{nr}/entscheidung", s.entscheiden)
 	m.HandleFunc("POST /reisen/{nr}/belege", s.belegNeu)
@@ -169,8 +172,8 @@ type kachel struct {
 }
 
 type option struct {
-	Wert, Name string
-	Gewaehlt   bool
+	trip.Auswahl
+	Gewaehlt bool
 }
 
 type neuSeite struct {
@@ -186,6 +189,10 @@ type neuSeite struct {
 	Projekte      []string
 	Fahrten       []option
 	Naechtigungen []option
+	// Nummer und Version gehören zu einer genehmigten Reise, deren Angaben
+	// geändert werden. Bei einer neuen Reise ist Nummer leer.
+	Nummer  string
+	Version int
 }
 
 type region struct {
@@ -236,13 +243,11 @@ func (s *Server) neuSeite(a trip.Antrag) neuSeite {
 	// Meist liegt die Grenze am ersten und am letzten Reisetag.
 	n.AusreiseTag = format("2006-01-02")(cmp.Or(a.Ausreise, a.Von))
 	n.EinreiseTag = format("2006-01-02")(cmp.Or(a.Einreise, a.Bis))
-	for _, f := range []option{{Wert: string(rules.Bahn), Name: "Bahn"}, {Wert: string(rules.Flug), Name: "Flug"}, {Wert: string(rules.Privatauto), Name: "Privatauto"}, {Wert: string(rules.Dienstwagen), Name: "Dienstwagen"}} {
-		f.Gewaehlt = f.Wert == string(a.Fahrt)
-		n.Fahrten = append(n.Fahrten, f)
+	for _, f := range trip.Fahrten {
+		n.Fahrten = append(n.Fahrten, option{f, f.Wert == string(a.Fahrt)})
 	}
-	for _, f := range []option{{Wert: string(rules.Hotel), Name: "Hotel mit Beleg"}, {Wert: string(rules.Pauschale), Name: "Pauschale"}, {Wert: string(rules.Gestellt), Name: "Quartier gestellt"}} {
-		f.Gewaehlt = f.Wert == string(a.Naechtigung)
-		n.Naechtigungen = append(n.Naechtigungen, f)
+	for _, f := range trip.Naechtigungen {
+		n.Naechtigungen = append(n.Naechtigungen, option{f, f.Wert == string(a.Naechtigung)})
 	}
 	e, err := s.Dienst.Berechne(a)
 	n.Ergebnis, n.Gerechnet = e, err == nil
@@ -403,6 +408,77 @@ func (s *Server) beantrage(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
 }
 
+// aenderbar liefert die eigene Reise, solange sich ihre Angaben ändern lassen.
+func (s *Server) aenderbar(r *http.Request) (trip.Reise, error) {
+	re, err := s.Dienst.Reise(r.Context(), werFragt(r), r.PathValue("nr"))
+	switch {
+	case err != nil:
+	case !trip.DarfBearbeiten(werFragt(r), re):
+		err = trip.ErrVerboten
+	case re.Stand != trip.Genehmigt:
+		err = trip.ErrStand
+	}
+	return re, err
+}
+
+// aendernSeite zeigt die Eingaben a zur Reise re. Was genehmigt wurde, kommt
+// immer aus der gespeicherten Reise.
+func (s *Server) aendernSeite(re trip.Reise, a trip.Antrag, version int) neuSeite {
+	a.Ziel, a.Land, a.Projekt, a.Zweck, a.Adresse = re.Ziel, re.Land, re.Projekt, re.Zweck, re.Adresse
+	n := s.neuSeite(a)
+	n.Nummer, n.Version = re.Nummer, version
+	return n
+}
+
+func (s *Server) bearbeiten(w http.ResponseWriter, r *http.Request) {
+	re, err := s.aenderbar(r)
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	zeige(w, r, http.StatusOK, "new", "Reisedaten anpassen", s.aendernSeite(re, re.Angaben(), len(re.Verlauf)))
+}
+
+func (s *Server) aendernVorschau(w http.ResponseWriter, r *http.Request) {
+	a, err := liesAntrag(w, r)
+	if err != nil {
+		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
+		return
+	}
+	re, err := s.aenderbar(r)
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	sende(w, http.StatusOK, "new", "vorschau", s.aendernSeite(re, a, version(r)))
+}
+
+func (s *Server) aendern(w http.ResponseWriter, r *http.Request) {
+	a, err := liesAntrag(w, r)
+	if err != nil {
+		http.Error(w, "Formular nicht lesbar", http.StatusBadRequest)
+		return
+	}
+	nr := r.PathValue("nr")
+	err = s.Dienst.Aendere(r.Context(), werFragt(r), nr, a, version(r))
+	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
+		re, err := s.aenderbar(r)
+		if err != nil {
+			fehlerseite(w, r, err)
+			return
+		}
+		n := s.aendernSeite(re, a, version(r))
+		n.Fehler = "Nicht gespeichert. " + ef.Text
+		zeige(w, r, http.StatusUnprocessableEntity, "new", "Reisedaten anpassen", n)
+		return
+	}
+	if err != nil {
+		fehlerseite(w, r, err)
+		return
+	}
+	http.Redirect(w, r, reiseURL(nr, 0), http.StatusSeeOther)
+}
+
 func reiseURL(nr string, beleg int64) string {
 	u := "/reisen/" + url.PathEscape(nr)
 	if beleg > 0 {
@@ -489,6 +565,7 @@ type reiseSeite struct {
 	Version     int
 	Fehlende    string
 	Zuletzt     *hinweis
+	Geaendert   []trip.Aenderung // seit der Genehmigung, nur für Abrechner
 	Fehler      string
 	Gewaehlt    *trip.Beleg
 	Eingabe     belegEingabe
@@ -526,7 +603,12 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		Fehlende:    strings.Join(re.Fehlende(), ", "),
 		Arten:       trip.Arten, Beispiele: s.Beispielbeleg != nil,
 	}
-	if i := len(re.Verlauf) - 1; i >= 0 && re.Verlauf[i].Bemerkung != "" && (i == 0 || re.Verlauf[i-1].Nach != re.Verlauf[i].Nach) {
+	// Einträge ohne Wechsel des Stands sind Änderungen nach dem letzten Schritt.
+	i := len(re.Verlauf) - 1
+	for i > 0 && re.Verlauf[i-1].Nach == re.Verlauf[i].Nach {
+		i--
+	}
+	if i >= 0 && re.Verlauf[i].Bemerkung != "" {
 		e := re.Verlauf[i]
 		n.Zuletzt = &hinweis{e.Person, e.Bemerkung, e.Nach == trip.Abgelehnt}
 	}
@@ -544,6 +626,7 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 	}
 	n.Saetze = s.Dienst.Steuersaetze(n.Eingabe.Datum)
 	if trip.DarfEntscheiden(wer, re) {
+		n.Geaendert = re.Geaendert()
 		h, err := s.Dienst.Steuerhinweise(r.Context(), wer, re)
 		if err != nil {
 			fehlerseite(w, r, err)
@@ -619,7 +702,12 @@ func version(r *http.Request) int {
 func (s *Server) einreichen(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	nr := r.PathValue("nr")
-	if err := s.Dienst.ReicheEin(r.Context(), werFragt(r), nr, version(r)); err != nil {
+	err := s.Dienst.ReicheEin(r.Context(), werFragt(r), nr, version(r), r.PostFormValue("bemerkung"))
+	if ef, ok := errors.AsType[rules.Eingabefehler](err); ok {
+		s.zeigeReise(w, r, http.StatusUnprocessableEntity, "", nil, "Nicht eingereicht. "+ef.Text)
+		return
+	}
+	if err != nil {
 		fehlerseite(w, r, err)
 		return
 	}

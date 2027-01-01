@@ -1,13 +1,19 @@
 {{/* SPDX-FileCopyrightText: 2027 Noschvie
      SPDX-License-Identifier: AGPL-3.0-or-later */}}
 {{define "inhalt"}}
-<form id="antrag" class="seite-form" method="post" action="/reisen" novalidate>
+<form id="antrag" class="seite-form" method="post" action="{{if .Nummer}}/reisen/{{.Nummer}}/bearbeiten{{else}}/reisen{{end}}" data-vorschau="{{if .Nummer}}/reisen/{{.Nummer}}/bearbeiten/vorschau{{else}}/reisen/vorschau{{end}}" novalidate>
+{{if .Nummer}}<input type="hidden" name="version" value="{{.Version}}">{{end}}
 {{template "titel" .}}
 {{template "meldung" .}}
 {{template "kacheln" .}}
 <div class="zwei">
 <section class="karte">
-<h2>Ziel und Zweck</h2>
+{{if .Nummer}}<h2>Genehmigt</h2>
+<p>{{.Antrag.Ziel}} · {{.Antrag.Zweck}} · {{.Antrag.Projekt}}{{with .Antrag.Adresse}} · {{.}}{{end}}</p>
+<p class="klein">Ziel, Zweck und Projekt bleiben wie genehmigt. Trage hier ein, wie die Reise tatsächlich verlaufen ist. Jede Änderung steht im Verlauf.</p>
+<select id="land" name="land" class="land" hidden><option value="{{.Antrag.Land}}" selected></option></select>
+<datalist id="orte">{{range .Vorschlaege}}<option value="{{.Ort}}" data-land="{{.Land}}"></option>{{end}}</datalist>
+{{else}}<h2>Ziel und Zweck</h2>
 <div class="halb">
 <div class="feld"><label for="ziel">Zielort</label><input id="ziel" name="ziel" class="eingabe ort" list="orte" maxlength="200" autocomplete="off" value="{{.Antrag.Ziel}}"></div>
 <div class="feld"><label for="land">Land oder Ort mit eigenem Satz</label>{{template "laender" .Wahl "land" "land" .Antrag.Land}}</div>
@@ -18,7 +24,7 @@
 </div>
 <div class="feld"><label for="zweck">Reisezweck</label><input id="zweck" name="zweck" class="eingabe" maxlength="200" value="{{.Antrag.Zweck}}" placeholder="z. B. Workshop beim Kunden"></div>
 <div class="hinweis nur-ausland"><span><b>A1-Bescheinigung nötig.</b> Bei Reisen in EU, EWR oder Schweiz braucht die Personalabteilung die Adresse am Zielort.</span></div>
-<div class="feld nur-ausland"><label for="adresse">Name und Adresse am Zielort</label><input id="adresse" name="adresse" class="eingabe" maxlength="200" value="{{.Antrag.Adresse}}" placeholder="Firma, Straße, PLZ und Ort"></div>
+<div class="feld nur-ausland"><label for="adresse">Name und Adresse am Zielort</label><input id="adresse" name="adresse" class="eingabe" maxlength="200" value="{{.Antrag.Adresse}}" placeholder="Firma, Straße, PLZ und Ort"></div>{{end}}
 </section>
 
 <section class="karte">
@@ -53,7 +59,7 @@
 <div class="tag achse" aria-hidden="true"><span></span><span class="klein"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></span></div>
 {{template "tage" .}}
 </section>
-<div class="nur-handy aktionen"><button class="knopf haupt">Zur Genehmigung senden</button><a class="knopf" href="/reisen">Abbrechen</a></div>
+<div class="nur-handy aktionen"><button class="knopf haupt">{{template "senden" .}}</button><a class="knopf" href="{{template "zurueck" .}}">Abbrechen</a></div>
 </form>
 {{end}}
 
@@ -61,12 +67,15 @@
 
 {{define "titel"}}<div class="titel" id="titel">
 <div>
-<div class="klein"><a href="/reisen">Meine Reisen</a> / Neue Reise</div>
-<div class="zeile"><h1>{{.Antrag.Ziel}}, {{if .Gerechnet}}{{zeitraum .Antrag.Von .Antrag.Bis}}{{else}}Zeitraum offen{{end}}</h1><span class="marker">Entwurf</span></div>
+<div class="klein"><a href="/reisen">Meine Reisen</a> / {{if .Nummer}}<a class="mono" href="{{template "zurueck" .}}">{{.Nummer}}</a> / Reisedaten anpassen{{else}}Neue Reise{{end}}</div>
+<div class="zeile"><h1>{{.Antrag.Ziel}}, {{if .Gerechnet}}{{zeitraum .Antrag.Von .Antrag.Bis}}{{else}}Zeitraum offen{{end}}</h1>{{if .Nummer}}<span class="marker genehmigt">Genehmigt</span>{{else}}<span class="marker">Entwurf</span>{{end}}</div>
 <p class="klein">{{with .Antrag.Zweck}}{{.}} · {{end}}{{.Antrag.Projekt}}</p>
 </div>
-<div class="zeile nur-tisch"><a class="knopf" href="/reisen">Abbrechen</a><button class="knopf haupt" id="senden">Zur Genehmigung senden</button></div>
+<div class="zeile nur-tisch"><a class="knopf" href="{{template "zurueck" .}}">Abbrechen</a><button class="knopf haupt" id="senden">{{template "senden" .}}</button></div>
 </div>{{end}}
+
+{{define "senden"}}{{if .Nummer}}Änderungen speichern{{else}}Zur Genehmigung senden{{end}}{{end}}
+{{define "zurueck"}}/reisen{{with .Nummer}}/{{.}}{{end}}{{end}}
 
 {{define "meldung"}}<div id="meldung"{{if not .Fehler}} hidden{{end}}>{{template "fehler" .Fehler}}</div>{{end}}
 

@@ -7,14 +7,21 @@
 <div class="zeile"><h1>{{.Reise.Ziel}}, {{zeitraum .Reise.Von .Reise.Bis}}</h1><span class="marker {{.Reise.Stand}}">{{stand .Reise.Stand}}</span></div>
 <p class="klein">{{if .Fremd}}{{.Reise.Inhaber.Name}} · {{end}}{{.Reise.Zweck}} · {{.Reise.Projekt}}{{with .Reise.Adresse}} · {{.}}{{end}}</p>
 </div>
-{{if .Offen}}<form method="post" action="/reisen/{{.Reise.Nummer}}/einreichen"><input type="hidden" name="version" value="{{.Version}}"><button class="knopf haupt">Abrechnung einreichen</button></form>{{end}}
 </div>
 {{template "fehler" .Fehler}}
 {{with .Zuletzt}}<div class="hinweis{{if .Abgelehnt}} fehler{{end}}"><span><b>{{.Person}}:</b> {{.Bemerkung}}</span></div>{{end}}
+{{if .Offen}}<section class="karte"><h2>Reise abrechnen</h2>
+<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/einreichen">
+<input type="hidden" name="version" value="{{.Version}}">
+<p class="klein">Lief die Reise anders als geplant? Dann zuerst Zeiten, Essen oder Kilometer anpassen, das Taggeld wird neu gerechnet.</p>
+<div class="feld"><label for="bemerkung">Bemerkung für die Prüfung (optional)</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
+<div class="zeile"><a class="knopf" href="/reisen/{{.Reise.Nummer}}/bearbeiten">Reisedaten anpassen</a><button class="knopf haupt">Abrechnung einreichen</button></div>
+</form></section>{{end}}
 {{if .Entscheiden}}<section class="karte"><h2>{{if .Wartet}}Antrag genehmigen{{else}}Abrechnung prüfen{{end}}</h2>
 <form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/entscheidung">
 <input type="hidden" name="version" value="{{.Version}}">
 <div class="feld"><label for="bemerkung">Bemerkung (nötig beim {{if .Wartet}}Ablehnen{{else}}Zurückgeben{{end}})</label><textarea id="bemerkung" name="bemerkung" class="eingabe" rows="2" maxlength="1000"></textarea></div>
+{{with .Geaendert}}<div><b>Seit der Genehmigung geändert</b>{{template "aenderungen" .}}</div>{{end}}
 {{if not .Wartet}}{{with .Steuer}}{{with .Hinweise}}<p class="klein"><a href="#steuer">Steuerliche Hinweise ansehen ({{len .}})</a></p>{{end}}{{end}}{{end}}
 <div class="zeile">{{if .Wartet}}<button class="knopf haupt" name="schritt" value="genehmigen">Genehmigen</button><button class="knopf" name="schritt" value="ablehnen">Ablehnen</button>{{else}}<button class="knopf haupt" name="schritt" value="abschliessen">Prüfung abschließen</button><button class="knopf" name="schritt" value="zurueckgeben">Zurückgeben</button>{{end}}</div>
 </form></section>{{end}}
@@ -64,9 +71,11 @@
 {{template "laendertag" .}}</div>
 {{end}}{{template "zusatz" .Reise.Berechnung}}{{if eq .Reise.Antrag.Naechtigung "pauschal"}}{{template "naechte" .Reise.Berechnung}}{{end}}</section>
 {{with .Reise.Verlauf}}<section class="karte"><h2>Verlauf</h2><ol class="verlauf">
-{{range schritte .}}<li><span>{{.Name}}{{with .Bemerkung}}: {{.}}{{end}}</span><span class="klein">{{.Person}}, {{zeitpunkt .Zeit}}</span></li>
+{{range schritte .}}<li><span>{{.Name}}{{with .Bemerkung}}: {{.}}{{end}}{{with .Aenderungen}}{{template "aenderungen" .}}{{end}}</span><span class="klein">{{.Person}}, {{zeitpunkt .Zeit}}</span></li>
 {{end}}</ol></section>{{end}}
 {{end}}
+
+{{define "aenderungen"}}<ul class="aenderungen">{{range .}}<li>{{.Feld}}: {{with .Alt}}{{.}}{{else}}keine Angabe{{end}} → {{with .Neu}}{{.}}{{else}}entfernt{{end}}</li>{{end}}</ul>{{end}}
 
 {{define "belegfelder"}}
 <div class="halb">
