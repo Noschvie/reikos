@@ -10,6 +10,7 @@ require (
 	github.com/srwiley/oksvg v0.1.0
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
 	golang.org/x/image v0.49.0
+	rsc.io/qr v0.2.0
 )
 
 require (

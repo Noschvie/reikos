@@ -36,7 +36,7 @@ var vorlagenDateien embed.FS
 
 const maxDatei = 10 << 20
 
-var vorlagen = ladeVorlagen("login", "dashboard", "report", "list", "new", "review", "projects", "trip", "error")
+var vorlagen = ladeVorlagen("login", "dashboard", "report", "list", "new", "review", "projects", "trip", "phone", "upload", "error")
 
 func ladeVorlagen(namen ...string) map[string]*template.Template {
 	m := map[string]*template.Template{}
@@ -56,6 +56,10 @@ type Server struct {
 	Auftritt pdf.Auftritt
 	// SichereCookies verlangt HTTPS für das Sitzungscookie.
 	SichereCookies bool
+	// Basis ist die Adresse der Anwendung für den QR-Code, z. B.
+	// "https://reisen.example.com". Leer oder localhost heißt: die Adresse, die
+	// der Browser am PC verwendet.
+	Basis string
 	// NachAnmeldung wird, falls gesetzt, nach jeder Anmeldung aufgerufen.
 	NachAnmeldung func(context.Context, trip.Benutzer) error
 	// Gesund prüft, ob die Datenbank antwortet.
@@ -89,6 +93,12 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}", s.belegAendern)
 	m.HandleFunc("POST /reisen/{nr}/belege/{id}/loeschen", s.belegLoeschen)
 	m.HandleFunc("GET /reisen/{nr}/belege/{id}/datei", s.belegDatei)
+	m.HandleFunc("POST /reisen/{nr}/handy", s.handy)
+	m.HandleFunc("POST /reisen/{nr}/handy/beenden", s.handyBeenden)
+	m.HandleFunc("GET /reisen/{nr}/fotos", s.fotos)
+	m.HandleFunc("POST /reisen/{nr}/fotos/{id}", s.fotoErfassen)
+	m.HandleFunc("POST /reisen/{nr}/fotos/{id}/loeschen", s.fotoLoeschen)
+	m.HandleFunc("GET /reisen/{nr}/fotos/{id}/datei", s.fotoDatei)
 	m.HandleFunc("POST /reisen/{nr}/steuer", s.steuer)
 	m.HandleFunc("GET /pruefung", s.pruefung)
 	m.HandleFunc("GET /auswertung", s.auswertung)
@@ -108,6 +118,9 @@ func (s *Server) Handler() http.Handler {
 	offen.HandleFunc("GET /anmelden", s.anmeldeseite)
 	offen.HandleFunc("POST /anmelden", s.anmelden)
 	offen.HandleFunc("POST /abmelden", s.abmelden)
+	// Der Schlüssel aus dem QR-Code ersetzt hier die Anmeldung.
+	offen.HandleFunc("GET /handy/{schluessel}", s.hochladeseite)
+	offen.HandleFunc("POST /handy/{schluessel}", s.hochladen)
 	offen.Handle("/", s.nurAngemeldet(m))
 	return kopfzeilen(http.NewCrossOriginProtection().Handler(offen))
 }
@@ -158,7 +171,11 @@ func fehlerseite(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, trip.ErrVerboten):
 		status, text = http.StatusForbidden, "Dafür fehlt dir die Berechtigung."
 	default:
-		slog.Error("Anfrage", "pfad", r.URL.Path, "fehler", err)
+		pfad := r.URL.Path
+		if strings.HasPrefix(pfad, "/handy/") {
+			pfad = "/handy/…" // der Schlüssel gehört nicht ins Protokoll
+		}
+		slog.Error("Anfrage", "pfad", pfad, "fehler", err)
 	}
 	zeige(w, r, status, "error", "Fehler", text)
 }
@@ -639,6 +656,7 @@ type reiseSeite struct {
 	Geaendert   []trip.Aenderung // seit der letzten Entscheidung, nur für Abrechner
 	Fehler      string
 	Gewaehlt    *trip.Beleg
+	Foto        *trip.Foto // gewählt, um die Angaben zu ergänzen
 	Eingabe     belegEingabe
 	Arten       []trip.Kategorie
 	Steuer      *steuerSeite // nur für Abrechner
@@ -686,7 +704,12 @@ func (s *Server) zeigeReise(w http.ResponseWriter, r *http.Request, status int, 
 		e := re.Verlauf[i]
 		n.Zuletzt = &hinweis{e.Person, e.Bemerkung, e.Nach == trip.Abgelehnt}
 	}
-	if beleg != "neu" && len(re.Belege) > 0 {
+	if id, ok := strings.CutPrefix(beleg, "foto-"); ok && n.Offen {
+		if i := slices.IndexFunc(re.Fotos, func(f trip.Foto) bool { return strconv.FormatInt(f.ID, 10) == id }); i >= 0 {
+			n.Foto = &re.Fotos[i]
+		}
+	}
+	if beleg != "neu" && n.Foto == nil && len(re.Belege) > 0 {
 		i := slices.IndexFunc(re.Belege, func(b trip.Beleg) bool { return strconv.FormatInt(b.ID, 10) == beleg })
 		n.Gewaehlt = &re.Belege[max(i, 0)]
 	}
@@ -913,9 +936,10 @@ func liesBeleg(r *http.Request) (trip.Beleg, belegEingabe, error) {
 	return b, e, fehler
 }
 
+const zuGross = "Die Datei ist zu groß, höchstens 10 MB sind möglich."
+
 func (s *Server) belegNeu(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxDatei+(64<<10))
-	const zuGross = "Die Datei ist zu groß, höchstens 10 MB sind möglich."
 	if err := r.ParseMultipartForm(maxDatei); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			s.zeigeReise(w, r, http.StatusRequestEntityTooLarge, "neu", nil, zuGross)
@@ -938,12 +962,19 @@ func (s *Server) belegNeu(w http.ResponseWriter, r *http.Request) {
 }
 
 func liesDatei(r *http.Request) ([]byte, error) {
-	d, kopf, err := r.FormFile("datei")
-	if err != nil || kopf.Size == 0 {
-		return nil, rules.Eingabefehler{Text: "Bitte ein Foto oder PDF auswählen."}
+	// Die Seite am Handy hat zwei Felder, eines davon bleibt leer.
+	for _, kopf := range r.MultipartForm.File["datei"] {
+		if kopf.Size == 0 {
+			continue
+		}
+		d, err := kopf.Open()
+		if err != nil {
+			return nil, err
+		}
+		defer d.Close()
+		return io.ReadAll(d)
 	}
-	defer d.Close()
-	return io.ReadAll(d)
+	return nil, rules.Eingabefehler{Text: "Bitte ein Foto oder PDF auswählen."}
 }
 
 // nachBeleg leitet nach Erfolg weiter oder zeigt das Formular mit dem Fehler.
@@ -985,6 +1016,10 @@ func (s *Server) beispielbeleg(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) belegDatei(w http.ResponseWriter, r *http.Request) {
 	typ, datei, err := s.Dienst.BelegDatei(r.Context(), werFragt(r), r.PathValue("nr"), belegID(r))
+	sendeDatei(w, r, typ, datei, err)
+}
+
+func sendeDatei(w http.ResponseWriter, r *http.Request, typ string, datei []byte, err error) {
 	if err != nil {
 		fehlerseite(w, r, err)
 		return

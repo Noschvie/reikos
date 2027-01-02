@@ -174,7 +174,11 @@ func (s *DB) Reise(ctx context.Context, nr string) (trip.Reise, error) {
 	}
 	r.Verlauf = v
 	b, err := s.belege(ctx, nr)
+	if err != nil {
+		return r, err
+	}
 	r.Belege = b[nr]
+	r.Fotos, err = s.fotos(ctx, nr)
 	return r, err
 }
 
@@ -322,14 +326,12 @@ func (s *DB) unveraendert(ctx context.Context, nr string, erwartet trip.Stand, v
 // erwartet, und vermerkt den Schritt.
 func (s *DB) Wechsle(ctx context.Context, nr string, w trip.Wechsel) error {
 	return s.unveraendert(ctx, nr, w.Von, w.Version, func(tx *sql.Tx, id int64) error {
-		if w.OhneBelege {
-			var belege bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM belege WHERE reise = $1)", id).Scan(&belege); err != nil {
-				return err
-			}
-			if belege {
-				return trip.ErrStand
-			}
+		var belege, fotos bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM belege WHERE reise = $1), EXISTS (SELECT FROM fotos WHERE reise = $1)", id).Scan(&belege, &fotos); err != nil {
+			return err
+		}
+		if w.OhneBelege && belege || w.OhneFotos && fotos {
+			return trip.ErrStand
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE reisen SET stand = $1 WHERE id = $2", w.Nach, id); err != nil {
 			return err
@@ -406,6 +408,12 @@ func fremdOderNull(f *trip.Fremdbetrag) (sql.NullString, error) {
 
 // BelegAnlegen speichert einen Beleg samt Datei.
 func (s *DB) BelegAnlegen(ctx context.Context, nr string, v trip.Vermerk, b trip.Beleg, datei []byte) (int64, error) {
+	return s.belegAnlegen(ctx, nr, v, b, func(*sql.Tx, int64) (string, []byte, error) { return b.Typ, datei, nil })
+}
+
+// belegAnlegen holt Typ und Datei in derselben Transaktion, in der es den
+// Beleg speichert.
+func (s *DB) belegAnlegen(ctx context.Context, nr string, v trip.Vermerk, b trip.Beleg, hole func(tx *sql.Tx, reise int64) (string, []byte, error)) (int64, error) {
 	positionen, err := json.Marshal(b.Positionen)
 	if err != nil {
 		return 0, err
@@ -416,8 +424,12 @@ func (s *DB) BelegAnlegen(ctx context.Context, nr string, v trip.Vermerk, b trip
 	}
 	var neu int64
 	err = s.geaendert(ctx, nr, &v, func(tx *sql.Tx, id int64) error {
-		err := tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, fremd, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
-			id, b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), fremd, b.Typ, datei).Scan(&neu)
+		typ, datei, err := hole(tx, id)
+		if err != nil {
+			return err
+		}
+		err = tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, fremd, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+			id, b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), fremd, typ, datei).Scan(&neu)
 		for i := range v.Aenderungen {
 			v.Aenderungen[i].Beleg = neu
 		}

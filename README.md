@@ -123,6 +123,16 @@ Der Server braucht dafür Zugang zu `https://api.frankfurter.dev`.
 3. **Eigener Kurs** 1,20 eintragen: 120,00 USD ergeben **100,00 €**.
 4. Abrechnung einreichen. **`abrechner`:** Unter **Steuer und Vorsteuer** weist ein Hinweis auf den eigenen Kurs hin.
 
+### Beleg mit dem Handy testen
+
+Das Handy muss den Server erreichen, also im selben Netz oder per VPN verbunden sein. Am PC reikos über den Namen oder die IP-Adresse des Servers öffnen, nicht über `localhost`.
+
+1. **`reisender`:** In der genehmigten Beispielreise nach Salzburg **Mit dem Handy fotografieren**.
+2. Den QR-Code mit der Kamera des Handys scannen, den Link öffnen, **Foto aufnehmen**. Eine Anmeldung ist nicht nötig. Nach wenigen Sekunden erscheint das Foto am PC.
+3. Am PC das Foto anklicken. Noch zählt es nicht zur Erstattung, und **Abrechnung einreichen** wird abgelehnt.
+4. Art, Datum und Betrag eintragen, **Beleg speichern**. Aus dem Foto ist ein Beleg geworden.
+5. Noch einmal **Mit dem Handy fotografieren**, dann **Fertig, zurück zur Reise**. Am Handy gilt der Code danach nicht mehr.
+
 ### Steuer und Vorsteuer testen
 
 In der `.env` eintragen: `ZAHLUNG_TAGGELD=35,00` und `VORSTEUER_TAGGELD=ja`, danach `docker compose up -d`.
@@ -154,6 +164,17 @@ Die erste Seite zeigt die Reise, die Erstattung mit steuerfreiem und steuerpflic
 
 - Fotos werden auf rund 200 dpi verkleinert, die Originale bleiben in reikos. Von langen PDF erscheinen die ersten 30 Seiten.
 - Ein Beleg, der sich nicht lesen lässt (beschädigt oder mit Passwort), fehlt im PDF. An seiner Stelle steht ein Hinweis.
+
+## Belege mit dem Handy
+
+Am PC zeigt die Reise einen QR-Code. Wer ihn scannt, kann ohne Anmeldung Fotos und PDF zu dieser einen Reise hochladen. Betrag und Datum ergänzt die reisende Person am PC, erst dann zählt der Beleg.
+
+- **Der Code erlaubt nur das Hochladen.** Die Seite am Handy zeigt von der Reise nur die Nummer. Er gilt 10 Minuten. Ein neuer Code, **Fertig** oder das Einreichen beenden ihn früher. Abmelden am PC beendet ihn nicht.
+- Den Schlüssel im Code speichert reikos nur als Hashwert. Er steht aber in der Adresse und damit im Protokoll eines vorgeschalteten Webservers, falls dieser Adressen mitschreibt.
+- **Adresse im Code:** `BASIS_URL` aus der `.env`. Ist sie leer, gilt die Adresse, unter der reikos am PC geöffnet ist.
+- Das Handy verkleinert Fotos vor dem Senden auf höchstens 2400 Pixel. Dabei fallen Angaben wie der Aufnahmeort weg. Schlägt das fehl, geht das Original hinaus.
+- Je Reise können höchstens 20 Fotos auf ihre Angaben warten. Solange eines wartet, lässt sich die Reise weder einreichen noch stornieren.
+- **Für unterwegs** ohne VPN müsste reikos von außen erreichbar sein, und dann nur mit HTTPS.
 
 ## Anmeldung
 
@@ -322,7 +343,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 
 ## Fremde Bestandteile
 
-Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LICENSE.txt`, für die PDF `internal/pdf/fonts/GEIST-LICENSE.txt`), die Go-Module `pgx`, `go-ldap` und `fpdf` unter der MIT-Lizenz, `pdfcpu` unter der Apache-Lizenz 2.0, `oksvg`, `rasterx` und `golang.org/x/image` unter der BSD-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
+Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LICENSE.txt`, für die PDF `internal/pdf/fonts/GEIST-LICENSE.txt`), die Go-Module `pgx`, `go-ldap` und `fpdf` unter der MIT-Lizenz, `pdfcpu` unter der Apache-Lizenz 2.0, `oksvg`, `rasterx`, `rsc.io/qr` und `golang.org/x/image` unter der BSD-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
 
 ## Lizenz
 

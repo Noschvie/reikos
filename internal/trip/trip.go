@@ -141,6 +141,7 @@ type Reise struct {
 	Antrag
 	Berechnung rules.Ergebnis
 	Belege     []Beleg // ohne Dateiinhalt
+	Fotos      []Foto  // vom Handy, noch ohne Angaben; fehlen in Listen
 	Verlauf    []Eintrag
 	// PflichtigAb ist der erste Tag, ab dem das Taggeld nach Entscheidung des
 	// Abrechners voll steuerpflichtig ist ("2027-01-18"), sonst leer.
@@ -321,7 +322,9 @@ type Wechsel struct {
 	Person    int64
 	Bemerkung string
 	// OhneBelege verlangt, dass es zur Reise keine Belege gibt.
-	OhneBelege  bool
+	OhneBelege bool
+	// OhneFotos verlangt, dass keine Fotos mehr auf Angaben warten.
+	OhneFotos   bool
 	Aenderungen []Aenderung
 	Nachrichten []Nachricht
 }
@@ -330,6 +333,8 @@ type Wechsel struct {
 // Änderungen an Belegen und am Stand prüfen den erwarteten Stand in derselben
 // Transaktion und liefern sonst ErrStand.
 type Speicher interface {
+	Fotospeicher
+
 	// Reisen liefert alle Reisen ohne Verlauf, die neueste zuerst.
 	Reisen(ctx context.Context) ([]Reise, error)
 	Reise(ctx context.Context, nummer string) (Reise, error)
