@@ -7,10 +7,12 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /reikos ./cmd/reikos
+RUN CGO_ENABLED=0 sh licenses.sh /licenses
 
 FROM scratch
 COPY --from=bau /reikos /reikos
 COPY LICENSE COMMERCIAL-LICENSE.md /
+COPY --from=bau /licenses /licenses
 # Zum Prüfen von Zertifikaten, für Wechselkurse und einen Mailserver mit TLS
 COPY --from=bau /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 ENV ADRESSE=:8080

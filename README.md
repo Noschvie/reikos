@@ -345,6 +345,10 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 
 Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GEIST-LICENSE.txt`, für die PDF `internal/pdf/fonts/GEIST-LICENSE.txt`), die Go-Module `pgx`, `go-ldap` und `fpdf` unter der MIT-Lizenz, `pdfcpu` unter der Apache-Lizenz 2.0, `oksvg`, `rasterx`, `rsc.io/qr` und `golang.org/x/image` unter der BSD-Lizenz. Farben und Maße orientieren sich am Aussehen von TasmoFleet, Code wurde nicht übernommen.
 
+Im Docker-Image liegen die vollen Lizenztexte von Go, der Schrift und allen eingebauten Modulen unter `/licenses`. `licenses.sh` sammelt sie bei jedem Bau. Fehlt einer, bricht der Bau ab. Ansehen: `docker compose cp reikos:/licenses .`
+
+Die Stammzertifikate im Image stammen von Mozilla (Paket `ca-certificates` von Alpine) und stehen unter der [MPL 2.0](https://www.mozilla.org/MPL/2.0/).
+
 ## Lizenz
 
 Required Notice: Copyright (c) 2027 Noschvie (https://github.com/Noschvie/reikos)
