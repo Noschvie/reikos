@@ -31,6 +31,14 @@ type Steuerzeile struct {
 	Betrag, Frei, Pflichtig, Vorsteuer rules.Cent
 }
 
+// zaehle zählt die Beträge einer anderen Zeile dazu.
+func (z *Steuerzeile) zaehle(x Steuerzeile) {
+	z.Betrag += x.Betrag
+	z.Frei += x.Frei
+	z.Pflichtig += x.Pflichtig
+	z.Vorsteuer += x.Vorsteuer
+}
+
 // Satzsumme fasst alle Beträge mit demselben Umsatzsteuersatz zusammen.
 type Satzsumme struct {
 	Satz                         int // Promille
@@ -91,10 +99,7 @@ func Summiere(l []Steuer) Steuer {
 				g.Zeilen = append(g.Zeilen, Steuerzeile{Name: z.Name})
 			}
 			for _, x := range []*Steuerzeile{&g.Zeilen[i], &g.Summe} {
-				x.Betrag += z.Betrag
-				x.Frei += z.Frei
-				x.Pflichtig += z.Pflichtig
-				x.Vorsteuer += z.Vorsteuer
+				x.zaehle(z)
 			}
 		}
 		for _, z := range s.Saetze {
@@ -273,30 +278,4 @@ func (d *Dienst) SteuerSpeichern(ctx context.Context, b Benutzer, nr string, a S
 	}
 	a.Vermerk = strings.Join(teile, ", ")
 	return d.speicher.SteuerSpeichern(ctx, nr, Eingereicht, a)
-}
-
-// Auswertung fasst die geprüften Reisen eines Monats zusammen.
-type Auswertung struct {
-	Reisen []Reise
-	Steuer Steuer
-}
-
-// Auswertung liefert alle geprüften Reisen, die im Monat ("2027-01") enden,
-// auch die eigenen: Ohne sie wären die Summen falsch.
-func (d *Dienst) Auswertung(ctx context.Context, b Benutzer, monat string) (Auswertung, error) {
-	if b.Rolle != Abrechner {
-		return Auswertung{}, ErrVerboten
-	}
-	l, err := d.speicher.Reisen(ctx)
-	if err != nil {
-		return Auswertung{}, err
-	}
-	l = slices.DeleteFunc(l, func(r Reise) bool {
-		return r.Stand != Geprueft && r.Stand != Bezahlt || r.Bis.Format("2006-01") != monat
-	})
-	var s []Steuer
-	for _, r := range l {
-		s = append(s, r.Steuer())
-	}
-	return Auswertung{l, Summiere(s)}, nil
 }

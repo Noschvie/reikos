@@ -288,7 +288,7 @@ func TestWiederOeffnen(t *testing.T) {
 	alt := lade(t, d, anna, nr).Erstattung()
 	summe := func(soll rules.Cent) {
 		t.Helper()
-		a, err := d.Auswertung(ctx, anna, "2027-01")
+		a, err := d.Auswertung(ctx, anna, trip.Filter{Zeitraum: "2027-01"})
 		muss(t, err)
 		if a.Steuer.Summe.Betrag != soll {
 			t.Errorf("Auswertung: %s, erwartet %s", a.Steuer.Summe.Betrag, soll)
