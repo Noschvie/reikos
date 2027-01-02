@@ -53,15 +53,18 @@ func bezeichnung(l []Auswahl, wert string) string {
 	return l[i].Name
 }
 
-// Angaben liefert die Eingaben zur Reise samt gestellten Essen, als Vorlage
-// für eine Änderung.
+// Angaben liefert die Eingaben zur Reise samt gestellten Essen und privaten
+// Tagen, als Vorlage für eine Änderung.
 func (r Reise) Angaben() Antrag {
 	a := r.Antrag
 	a.Weitere = slices.Clone(a.Weitere)
-	a.Essen = map[string]rules.Essen{}
+	a.Essen, a.Privat = map[string]rules.Essen{}, map[string]bool{}
 	for _, t := range r.Berechnung.Tage {
 		if t.Essen != (rules.Essen{}) {
 			a.Essen[t.Datum] = t.Essen
+		}
+		if t.Privat {
+			a.Privat[t.Datum] = true
 		}
 	}
 	return a
@@ -160,6 +163,7 @@ func (d *Dienst) unterschiede(alt, neu Reise) []Aenderung {
 			{Feld: "Kilometer", Neu: km},
 			{Feld: "Nächtigung", Neu: bezeichnung(Naechtigungen, string(r.Antrag.Naechtigung))},
 			{Feld: "Gestellte Essen", Neu: strings.Join(essen, ", ")},
+			{Feld: "Private Tage", Neu: r.privateTage()},
 		}
 	}
 	var l []Aenderung
@@ -170,6 +174,15 @@ func (d *Dienst) unterschiede(alt, neu Reise) []Aenderung {
 		}
 	}
 	return l
+}
+
+// privateTage zählt die privaten Tage auf, leer heißt keine.
+func (r Reise) privateTage() string {
+	var l []string
+	for _, t := range r.Berechnung.PrivateTage() {
+		l = append(l, tagesdatum(t.Datum))
+	}
+	return strings.Join(l, ", ")
 }
 
 func tagesdatum(s string) string {

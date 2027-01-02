@@ -128,7 +128,7 @@ func (d *Dienst) Steuerhinweise(ctx context.Context, b Benutzer, r Reise) ([]str
 	if err != nil {
 		return nil, err
 	}
-	h := fristhinweise(r, alle)
+	h := append(fristhinweise(r, alle), privathinweise(r)...)
 	e := r.Berechnung
 	if r.Ausland() && e.VorsteuerSatz > 0 {
 		h = append(h, "Auslandsreise: Aus Taggeld und Nächtigungsgeld wird keine Vorsteuer abgezogen, auch nicht aus dem Inlandsanteil.")
@@ -149,6 +149,37 @@ func (d *Dienst) Steuerhinweise(ctx context.Context, b Benutzer, r Reise) ([]str
 	return h, nil
 }
 
+// privathinweise nennt, was bei privaten Tagen von Hand zu prüfen ist.
+func privathinweise(r Reise) []string {
+	privat := r.Berechnung.PrivateTage()
+	if len(privat) == 0 {
+		return nil
+	}
+	h := []string{"Private Tage: " + r.privateTage() + ". Die Belege dürfen keine Kosten dieser Tage enthalten, etwa Hotelnächte. Auch private Umwege zählen nicht zu den Kilometern."}
+	for _, b := range r.Belege {
+		if slices.ContainsFunc(privat, func(t rules.Tag) bool { return t.Datum == b.Datum }) {
+			h = append(h, fmt.Sprintf("Beleg „%s“ ist vom %s, einem privaten Tag.", b.Name, tagesdatum(b.Datum)))
+		}
+	}
+	// Aufenthaltstage sind die Tage zwischen An- und Abreise, Wochenenden
+	// zählen als neutral (LStR Rz 295). Feiertage kennt das Programm nicht.
+	werktage, davon := 0, 0
+	for i, t := range r.Berechnung.Tage {
+		d, err := time.Parse(time.DateOnly, t.Datum)
+		if i == 0 || i == len(r.Berechnung.Tage)-1 || err != nil || d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+			continue
+		}
+		werktage++
+		if t.Privat {
+			davon++
+		}
+	}
+	if 2*davon > werktage {
+		h = append(h, fmt.Sprintf("%d von %d Werktagen zwischen An- und Abreise sind privat, also mehr als die Hälfte. Die Fahrtkosten und das Taggeld für An- und Abreisetag sind dann möglicherweise nicht mehr voll dienstlich (LStR Rz 295c und 314a). Feiertage sind hier als Werktage gezählt.", davon, werktage))
+	}
+	return h
+}
+
 // Prozent schreibt einen Satz in Promille als "4,9 %".
 func Prozent(promille int) string {
 	if promille%10 == 0 {
@@ -163,10 +194,14 @@ type einsatz struct {
 	tage            []time.Time
 }
 
-// einsaetze teilt die Reisetage auf die Orte auf. Orte werden nach Land und
+// einsaetze teilt die dienstlichen Reisetage auf die Orte auf. Orte werden nach Land und
 // Schreibweise unterschieden.
 func (r Reise) einsaetze() []einsatz {
 	var l []einsatz
+	privat := map[string]bool{}
+	for _, t := range r.Berechnung.PrivateTage() {
+		privat[t.Datum] = true
+	}
 	dazu := func(ort, land string, von, bis time.Time) {
 		land, _, _ = strings.Cut(land, "-") // "DE-GRENZORT" liegt in DE
 		s := land + "|" + strings.ToLower(strings.Join(strings.Fields(ort), " "))
@@ -176,7 +211,9 @@ func (r Reise) einsaetze() []einsatz {
 			l = append(l, einsatz{ort: ort, schluessel: s})
 		}
 		for t := von.Truncate(24 * time.Hour); t.Before(bis); t = t.AddDate(0, 0, 1) {
-			l[i].tage = append(l[i].tage, t)
+			if !privat[t.Format(time.DateOnly)] {
+				l[i].tage = append(l[i].tage, t)
+			}
 		}
 	}
 	von, ort, land := r.Von, r.Ziel, r.Land

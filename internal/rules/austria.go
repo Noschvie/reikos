@@ -188,9 +188,15 @@ func (o *Oesterreich) Berechne(a Anfrage) (Ergebnis, error) {
 
 	lang := summe(weg) > 3*stunde
 	var gestellt []essen
+	var dienstlich []stueck // gerechnet ohne private Tage
 	for i, d := 0, start; d.Before(a.Bis); i, d = i+1, d.AddDate(0, 0, 1) {
 		am := schneide(gerechnet, i*tagMin, (i+1)*tagMin)
-		t := Tag{Datum: d.Format(tagFormat), VonMin: am[0].von - i*tagMin, BisMin: am[len(am)-1].bis - i*tagMin, Essen: a.Essen[d.Format(tagFormat)]}
+		t := Tag{Datum: d.Format(tagFormat), VonMin: am[0].von - i*tagMin, BisMin: am[len(am)-1].bis - i*tagMin, Essen: a.Essen[d.Format(tagFormat)], Privat: a.Privat[d.Format(tagFormat)]}
+		if t.Privat {
+			t.Essen = Essen{}
+		} else {
+			dienstlich = append(dienstlich, am...)
+		}
 		for _, s := range schneide(weg, i*tagMin, (i+1)*tagMin) {
 			t.Teile = append(t.Teile, Teil{s.land, o.index[s.land].Name, s.von - i*tagMin, s.bis - i*tagMin})
 		}
@@ -206,7 +212,7 @@ func (o *Oesterreich) Berechne(a Anfrage) (Ergebnis, error) {
 		}
 		gestellt = append(gestellt, heute...)
 
-		if o.methode == Kalendertag {
+		if o.methode == Kalendertag && !t.Privat {
 			if lang {
 				t.Zwoelftel = zwoelftel(summe(am))
 			}
@@ -221,12 +227,15 @@ func (o *Oesterreich) Berechne(a Anfrage) (Ergebnis, error) {
 			e.Taggeld += t.Betrag
 		}
 		e.Tage = append(e.Tage, t)
-		if i > 0 {
+		// Eine Nacht gehört zu dem Tag, an dem sie beginnt (Annahme).
+		if i > 0 && !e.Tage[i-1].Privat {
 			r.nacht(&e, gerechnet, i, a.Naechtigung)
 		}
 	}
 	if o.methode == Stunden24 {
-		r.zeitraeume(&e, gerechnet, lang, gestellt)
+		// Auf private Tage entfallen keine Zwölftel, und die 24 Stunden laufen
+		// an ihnen nicht weiter (Annahme).
+		r.zeitraeume(&e, dienstlich, lang, gestellt)
 	}
 	if r.err != nil {
 		return Ergebnis{}, r.err

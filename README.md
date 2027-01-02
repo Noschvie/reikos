@@ -114,6 +114,13 @@ Als `reisender` eine **Neue Reise** anlegen:
 5. **Weiteren Ort hinzufügen:** Zürich, ab 19.1. um 10:00. Der Balken am Dienstag zeigt zwei Länder, das Taggeld wird geteilt.
 6. Dasselbe am Handy.
 
+### Private Tage testen
+
+1. **`reisender`:** Neue Reise nach **Graz**, 18.1.2027 um 07:30 bis 24.1.2027 um 15:00, Nächtigung **Pauschale**. Ergebnis: Taggeld **210,00 €**, Nächtigung **102,00 €**.
+2. Im Tagesplan am Samstag **Privat** anhaken: Taggeld **180,00 €**, Nächtigung **85,00 €**. Auch der Donnerstag und der Freitag: **120,00 €** und **51,00 €**. Senden.
+3. **`abrechner`:** Die Reise öffnen. Die Tage sind im Tagesplan als privat markiert, unter **Steuer und Vorsteuer** stehen die Hinweise dazu. Genehmigen.
+4. **`reisender`:** **Reisedaten anpassen**, den Haken am Donnerstag entfernen, speichern. Die Änderung steht im Verlauf.
+
 ### Beleg in Fremdwährung testen
 
 Der Server braucht dafür Zugang zu `https://api.frankfurter.dev`.
@@ -288,6 +295,19 @@ Abrechner sehen unter **Auswertung** die Summen eines Monats oder eines Jahres: 
 
 `TAGGELD_METHODE` in der `.env` legt fest, ob nach Kalendertagen (`kalendertag`, vorbelegt) oder nach 24 Stunden (`24stunden`) gerechnet wird. Die Einstellung gilt für neue Reisen und wenn jemand die Reisedaten anpasst. Das Beispiel Wien–Frankfurt mit dem Auto aus den Lohnsteuerrichtlinien (Montag 7:00 bis Dienstag 18:10, Grenze 11:15 und 15:00) ergibt 70,60 € nach Kalendertagen und 67,07 € nach 24 Stunden.
 
+### Private Tage
+
+Wer eine Dienstreise privat verlängert oder unterbricht, hakt die privaten Tage im Tagesplan an, im Antrag oder nach der Genehmigung. Mindestens ein Tag muss dienstlich sein.
+
+- **Taggeld** gibt es für private Tage keines. Nach 24 Stunden gerechnet laufen die Zeiträume an ihnen nicht weiter.
+- **Nächtigungsgeld** entfällt für Nächte, die an einem privaten Tag beginnen.
+- **An- und Abreisetag** zählen als dienstlich, außer man hakt sie selbst an.
+- **Fristen:** Private Tage zählen nicht zu den 5, 15 und 183 Tagen, wohl aber zur Höchstdauer von 30 Reisetagen.
+- **Belege und Kilometer** kürzt reikos nicht. Der Abrechner bekommt einen Hinweis, auch bei Belegen mit dem Datum eines privaten Tages.
+- **Überwiegend privat:** Ist mehr als die Hälfte der Werktage zwischen An- und Abreise privat, weist reikos darauf hin. Dann sind Fahrtkosten und das Taggeld für An- und Abreise möglicherweise nicht mehr voll dienstlich.
+
+Die Lohnsteuerrichtlinien regeln solche Reisen nur für Werbungskosten (Rz 281, 295 bis 295d, 314a, 318). Dass dasselbe für den Ersatz durch den Dienstgeber gilt, ist eine Annahme.
+
 ### Steuerpflichtiger Anteil
 
 Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der Rest steuerpflichtig. Verglichen wird je Tag (oder je 24 Stunden) und je Land. Was er zahlt, steht in der `.env` und gilt für neue Reisen und wenn jemand die Reisedaten anpasst:
@@ -326,13 +346,14 @@ Der Beleg wird mit Betrag und Währung erfasst, erstattet wird in Euro. Beim Spe
 | Aufteilung, Flug, Essen, Beispiele | [Lohnsteuerrichtlinien 2002, Rz 722 bis 729](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3___2/) (Abdruck im Linde Verlag) |
 | Steuerpflichtiger Teil | Lohnsteuerrichtlinien, Rz 722 und 724, Rechenbeispiele der [WKO](https://www.wko.at/noe/gewerbe-handwerk/bau/taggeld-abgaben.pdf) |
 | Fristen | Lohnsteuerrichtlinien, [Rz 718](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3/) (5 und 15 Tage), Rz 721 (6 Monate) und [Rz 735 bis 740c](https://linda.lindeverlag.at/Dokument/76545_10___5___3/) (§ 3 Abs. 1 Z 16b EStG) |
+| Private Tage | Lohnsteuerrichtlinien, [Rz 281](https://linda.lindeverlag.at/Dokument/76545_5___6___2/), [Rz 295 bis 295d](https://linda.lindeverlag.at/Dokument/76545_5___6___6___2/), [Rz 314a](https://linda.lindeverlag.at/Dokument/76545_5___6___7___7/), [Rz 318](https://linda.lindeverlag.at/Dokument/76545_5___6___8/), [VwGH 27.1.2011, 2010/15/0197](https://www.jusline.at/entscheidung/874690) |
 | Aufbewahrungsfrist | [§ 132 BAO](https://www.jusline.at/gesetz/bao/paragraf/132), [WKO](https://www.wko.at/steuern/aufbewahrungspflichten) |
 | Umsatzsteuersätze | [§ 10 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/10), Fassung ab 1.7.2026 |
 | Vorsteuer aus Pauschalen | [§ 13 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/13), [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/vorsteuer-bei-tages-und-naechtigungsgeldern.html), [WKO](https://www.wko.at/steuern/geschaeftsreisen-unternehmen) |
 | Kein Abzug bei Pkw, Bewirtung | [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/ausnahmen-vom-vorsteuerabzug.html) |
 | Nächtigung, Grenzorte | § 25 und § 25d der Reisegebührenvorschrift. Grenzort: Ortsgrenze höchstens 15 km Luftlinie von der Bundesgrenze |
 
-Abgerufen am 1.1.2027. Ein neuer Satz kommt in `internal/rules/rates.json` als weiterer Eintrag mit eigenem Datum `ab` dazu, der alte bleibt stehen.
+Abgerufen am 1. und 2.1.2027. Ein neuer Satz kommt in `internal/rules/rates.json` als weiterer Eintrag mit eigenem Datum `ab` dazu, der alte bleibt stehen.
 
 ## Vereinfacht oder noch nicht enthalten
 
@@ -343,6 +364,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Die Kürzung um 15 € je Essen gilt auch an angebrochenen Tagen voll.
 - Für die 3-Stunden-Grenze zählen mehrere Länder ohne Heimkehr dazwischen zusammen.
 - Als Nacht zählen 22 bis 6 Uhr. Jeder Wechsel des Kalendertags zählt als Nacht.
+- Private Tage: Eine Nacht gehört zu dem Tag, an dem sie beginnt. Die Richtlinien nennen dazu keine ausdrückliche Regel.
 - Belege in Fremdwährung werden zum EZB-Kurs vom Belegdatum umgerechnet, nicht zum Kurs der Zahlung.
 - Parken zählt zu den Kosten für Pkw. Die Quellen nennen Garagen und Maut, Parkgebühren aber nicht ausdrücklich.
 - Aus steuerpflichtigem Taggeld wird keine Vorsteuer abgezogen, auch nicht, wenn nur eine Frist überschritten ist.
@@ -361,6 +383,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Zahlt der Dienstgeber mehr als die steuerfreien Sätze, oder kürzt er bei gestelltem Essen nicht?
 - Fallen Einsätze beim Kunden unter Außendienst nach § 3 Abs. 1 Z 16b EStG? Dann gelten die Fristen nicht.
 - Wird eigenes Essen gegen Beleg ersetzt, wie wird das Taggeld dann gekürzt?
+- Gelten bei privat verlängerten Reisen die Regeln der Richtlinien für gemischte Reisen auch für den Ersatz durch den Dienstgeber? Wer zahlt die Nacht vom letzten Arbeitstag auf den ersten privaten Tag, und wie werden die Fahrtkosten bei überwiegend privaten Reisen geteilt?
 
 **Kollektivvertrag:** Gerechnet wird nach dem Steuerrecht, nicht nach einem Kollektivvertrag. Offene Fragen zum [IT-Kollektivvertrag 2026](https://www.gpa.at/content/dam/gpa/downloads/kollektivvertrag/elektro,-it,-telekom/it/2026/Kollektivvertrag_IT_2026.pdf), § 8 Abs. 3:
 

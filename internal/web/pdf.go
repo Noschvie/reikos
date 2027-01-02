@@ -172,7 +172,10 @@ func pdfTaggeld(r trip.Reise, route []string) pdf.Tabelle {
 			essen = append(essen, "Abend")
 		}
 		z := pdf.Zeile{Zellen: []string{wochentag(tag.Datum), minuten(tag.VonMin) + " bis " + minuten(tag.BisMin), strings.Join(essen, ", "), "", ""}}
-		if !stunden {
+		switch {
+		case tag.Privat:
+			z.Zellen[2] = "privater Tag"
+		case !stunden:
 			z.Zellen[3], z.Zellen[4] = fmt.Sprintf("%d/12", tag.Zwoelftel), tag.Betrag.String()
 			z.Zusatz = anteile(tag.Anteile)
 		}

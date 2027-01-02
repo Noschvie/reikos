@@ -370,6 +370,9 @@ func dauer(e rules.Ergebnis) kachel {
 	if e.Naechte > 0 {
 		k.Zusatz = anzahl(e.Naechte, "Nacht", "Nächte")
 	}
+	if n := len(e.PrivateTage()); n > 0 {
+		k.Zusatz = fmt.Sprintf("davon %d privat, %s dienstlich", n, anzahl(e.Naechte, "Nacht", "Nächte"))
+	}
 	return k
 }
 
@@ -379,6 +382,9 @@ func taggeld(e rules.Ergebnis) kachel {
 		k.Zusatz = "mehrere Sätze, siehe Tagesplan"
 		if e.Taggeld == 0 {
 			k.Zusatz = "erst ab mehr als 3 Stunden"
+		}
+		if len(e.PrivateTage()) == len(e.Tage) {
+			k.Zusatz = "nur private Tage"
 		}
 	}
 	return k
@@ -423,7 +429,10 @@ func liesAntrag(w http.ResponseWriter, r *http.Request) (trip.Antrag, error) {
 		Ziel: f.Get("ziel"), Land: f.Get("land"), Ausreise: zeit("ausreise"), Einreise: zeit("einreise"), Projekt: f.Get("projekt"), Zweck: f.Get("zweck"), Adresse: f.Get("adresse"),
 		Von: zeit("von"), Bis: zeit("bis"), Kilometer: km,
 		Fahrt: rules.Fahrt(f.Get("fahrt")), Naechtigung: rules.Naechtigung(f.Get("naechtigung")),
-		Essen: map[string]rules.Essen{},
+		Essen: map[string]rules.Essen{}, Privat: map[string]bool{},
+	}
+	for _, d := range f["privat"] {
+		a.Privat[d] = true
 	}
 	for i, ort := range f["weiter_ort"] {
 		ab, err := time.Parse("2006-01-02T15:04", feld("weiter_tag", i)+"T"+feld("weiter_zeit", i))

@@ -7,6 +7,7 @@ package rules
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -89,8 +90,10 @@ type Anfrage struct {
 	Von, Bis time.Time
 	// Route sind die Länderwechsel. Die Reise beginnt im Inland, ohne
 	// Einträge bleibt sie dort.
-	Route       []Halt
-	Essen       map[string]Essen // Schlüssel: "2027-01-18"
+	Route []Halt
+	Essen map[string]Essen // Schlüssel: "2027-01-18"
+	// Privat sind die privaten Tage der Reise, Schlüssel wie bei Essen.
+	Privat      map[string]bool
 	Naechtigung Naechtigung
 	Fahrt       Fahrt
 	Kilometer   int
@@ -127,6 +130,7 @@ type Tag struct {
 	BisMin    int
 	Zwoelftel int
 	Essen     Essen
+	Privat    bool `json:",omitempty"` // kein Taggeld, für die Nacht danach kein Nächtigungsgeld
 	Betrag    Cent
 	Teile     []Teil   // fehlt bei Reisen aus älteren Versionen
 	Anteile   []Anteil // ebenso
@@ -159,7 +163,7 @@ type Ergebnis struct {
 	Tage        []Tag
 	Zeitraeume  []Zeitraum // nur bei der 24-Stunden-Methode
 	Nachtliste  []Nacht
-	Naechte     int
+	Naechte     int  // wie Nachtliste ohne Nächte, die an privaten Tagen beginnen
 	TagSatz     Cent // 0, wenn mehrere Sätze gelten
 	NachtSatz   Cent // ebenso
 	KMSatz      Cent
@@ -170,6 +174,11 @@ type Ergebnis struct {
 	// VorsteuerSatz ist der Umsatzsteuersatz in Promille, der aus Taggeld und
 	// Nächtigungsgeld herausgerechnet wird. 0 heißt: wird nicht abgezogen.
 	VorsteuerSatz int `json:",omitempty"`
+}
+
+// PrivateTage liefert die privaten Tage der Reise.
+func (e Ergebnis) PrivateTage() []Tag {
+	return slices.DeleteFunc(slices.Clone(e.Tage), func(t Tag) bool { return !t.Privat })
 }
 
 // Pauschalen ist die Summe aller Beträge, die keinen Beleg brauchen.
