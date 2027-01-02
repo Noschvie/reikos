@@ -6,7 +6,6 @@ package trip
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -289,13 +288,17 @@ func pruefeBemerkung(s string) error {
 }
 
 // ReicheEin übergibt die Abrechnung zur Prüfung, auf Wunsch mit einer
-// Bemerkung. Danach sind Angaben und Belege gesperrt.
+// Bemerkung. Danach sind Angaben und Belege gesperrt. Warten noch Fotos auf
+// Angaben, geht es nicht, sonst fielen diese Kosten unbemerkt weg.
 func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version int, bemerkung string) error {
 	r, err := d.erlaubt(ctx, b, nr, DarfBearbeiten)
 	if err != nil {
 		return err
 	}
-	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung})
+	if r.Stand == Genehmigt && len(r.Fotos) > 0 {
+		return fehler("Zu Fotos vom Handy fehlen noch die Angaben. Bitte ergänzen oder die Fotos löschen.")
+	}
+	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung, OhneFotos: true})
 }
 
 // ZieheZurueck nimmt einen Antrag vor der Genehmigung zurück, auf Wunsch mit
@@ -317,12 +320,12 @@ func (d *Dienst) Storniere(ctx context.Context, b Benutzer, nr string, version i
 		return err
 	case r.Stand != Genehmigt:
 		return ErrStand
-	case len(r.Belege) > 0:
+	case len(r.Belege)+len(r.Fotos) > 0:
 		return fehler("Zu dieser Reise gibt es Belege. Zum Stornieren bitte zuerst die Belege löschen.")
 	case strings.TrimSpace(grund) == "":
 		return fehler("Bitte angeben, warum die Reise entfällt.")
 	}
-	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Storniert, Version: version, Person: b.ID, Bemerkung: grund, OhneBelege: true})
+	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Storniert, Version: version, Person: b.ID, Bemerkung: grund, OhneBelege: true, OhneFotos: true})
 }
 
 // wechsle prüft die Bemerkung, verfasst die E-Mails und führt den Schritt aus.
@@ -394,16 +397,15 @@ func (d *Dienst) pruefeBeleg(ctx context.Context, b *Beleg, r Reise) error {
 // Steuersaetze nennt die Umsatzsteuersätze in Promille, die an einem Tag gelten.
 func (d *Dienst) Steuersaetze(tag string) []int { return d.regeln.Steuersaetze(tag) }
 
-// BelegHinzufuegen speichert einen Beleg. Der Dateityp wird am Inhalt
-// erkannt, nicht am Dateinamen.
+// BelegHinzufuegen speichert einen Beleg samt Datei.
 func (d *Dienst) BelegHinzufuegen(ctx context.Context, wer Benutzer, nr string, b Beleg, datei []byte) (int64, error) {
 	r, err := d.erlaubt(ctx, wer, nr, DarfBearbeiten)
 	if err != nil {
 		return 0, err
 	}
-	b.ID, b.Typ = 0, http.DetectContentType(datei)
-	if !slices.Contains([]string{"image/jpeg", "image/png", "application/pdf"}, b.Typ) {
-		return 0, fehler("Bitte ein Foto (JPEG oder PNG) oder ein PDF auswählen.")
+	b.ID = 0
+	if b.Typ, err = dateityp(datei); err != nil {
+		return 0, err
 	}
 	if err := d.pruefeBeleg(ctx, &b, r); err != nil {
 		return 0, err

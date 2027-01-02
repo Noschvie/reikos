@@ -1,0 +1,14 @@
+{{/* SPDX-FileCopyrightText: 2027 Noschvie
+     SPDX-License-Identifier: AGPL-3.0-or-later */}}
+{{define "inhalt"}}<section class="karte anmelden"><h1>Beleg hochladen</h1>
+{{template "fehler" .Fehler}}
+{{if .Nummer}}{{if .Angekommen}}<div class="hinweis" role="status"><span><b>Angekommen.</b> Betrag und Datum ergänzt du am PC. Du kannst gleich den nächsten Beleg fotografieren.</span></div>{{end}}
+<p class="klein">Reise <span class="mono">{{.Nummer}}</span>, möglich bis {{zeitpunkt .Ablauf}}</p>
+<form id="hochladen" class="seite-form" method="post" enctype="multipart/form-data">
+<label class="knopf haupt dateiwahl">Foto aufnehmen<input class="nurlesen" name="datei" type="file" accept="image/jpeg" capture="environment"></label>
+<label class="knopf dateiwahl">Foto oder PDF auswählen<input class="nurlesen" name="datei" type="file" accept="image/jpeg,image/png,application/pdf"></label>
+<button class="knopf">Hochladen</button>
+<p class="klein" role="status"></p>
+</form>
+<p class="klein">Foto (JPEG oder PNG) oder PDF, höchstens 10 MB. Diese Seite kann nur hochladen, sie zeigt keine Daten zur Reise.</p>{{end}}
+</section>{{end}}

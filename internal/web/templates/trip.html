@@ -19,7 +19,7 @@
 <div class="zeile"><a class="knopf" href="/reisen/{{.Reise.Nummer}}/bearbeiten">Reisedaten anpassen</a><button class="knopf haupt">Abrechnung einreichen</button></div>
 </form>
 <details><summary>Die Reise findet nicht statt</summary>
-{{if .Reise.Belege}}<p class="klein">Mit Belegen lässt sich die Reise nicht stornieren. Lösche sie zuerst, wenn keine Kosten angefallen sind.</p>
+{{if or .Reise.Belege .Reise.Fotos}}<p class="klein">Mit Belegen lässt sich die Reise nicht stornieren. Lösche sie zuerst, wenn keine Kosten angefallen sind.</p>
 {{else}}<form class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/stornieren">
 <input type="hidden" name="version" value="{{.Version}}">
 <div class="feld"><label for="grund">Grund</label><textarea id="grund" name="bemerkung" class="eingabe" rows="2" maxlength="1000" required></textarea></div>
@@ -52,17 +52,20 @@
 <div class="feld"><label for="grund">Grund</label><textarea id="grund" name="bemerkung" class="eingabe" rows="2" maxlength="1000" required></textarea></div>
 <div><button class="knopf" name="schritt" value="wiederoeffnen">Wieder öffnen</button></div>
 </form></details></section>{{end}}
-{{if .Offen}}{{with .Fehlende}}<div class="hinweis"><span><b>Noch kein Beleg:</b> {{.}}. Einreichen geht trotzdem, etwa wenn die Firma direkt bezahlt hat.</span></div>{{end}}{{end}}
+{{if .Offen}}{{with .Fehlende}}<div class="hinweis"><span><b>Noch kein Beleg:</b> {{.}}. Einreichen geht trotzdem, etwa wenn die Firma direkt bezahlt hat.</span></div>{{end}}
+{{with .Reise.Fotos}}<div class="hinweis"><span><b>{{anzahl (len .) "Foto" "Fotos"}} vom Handy ohne Angaben.</b> Bitte vor dem Einreichen Betrag und Datum ergänzen.</span></div>{{end}}{{end}}
 <section class="kacheln" aria-label="Beträge dieser Reise">
 {{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>
 {{end}}</section>
 
 {{if or .Offen .Reise.Belege}}
-<div class="belege{{if not .Gewaehlt}} leer{{end}}">
+<div class="belege{{if not (or .Gewaehlt .Foto)}} leer{{end}}">
 <section class="karte belegliste"><h2>Belege</h2>
 {{range .Reise.Belege}}<a href="?beleg={{.ID}}"{{if $.Gewaehlt}}{{if eq .ID $.Gewaehlt.ID}} aria-current="true"{{end}}{{end}}><span>{{.Name}}</span><span class="zahl">{{.Betrag}}</span></a>
 {{end}}
-{{if .Offen}}<a class="knopf" href="?beleg=neu">Beleg hinzufügen</a>
+{{if .Offen}}{{range .Reise.Fotos}}<a href="?beleg=foto-{{.ID}}"{{if $.Foto}}{{if eq .ID $.Foto.ID}} aria-current="true"{{end}}{{end}}><span>{{fotoname .}}</span><span class="klein">Angaben fehlen</span></a>
+{{end}}<a class="knopf" href="?beleg=neu">Beleg hinzufügen</a>
+<form class="nur-tisch" method="post" action="/reisen/{{.Reise.Nummer}}/handy"><button class="knopf">Mit dem Handy fotografieren</button></form>
 {{if .Beispiele}}<form method="post" action="/reisen/{{.Reise.Nummer}}/beispielbeleg"><button class="knopf">Beispielbeleg hinzufügen</button></form>{{end}}{{end}}
 </section>
 {{if .Gewaehlt}}
@@ -77,6 +80,17 @@
 <section class="bild" aria-label="Belegbild">
 {{if eq .Gewaehlt.Typ "application/pdf"}}<iframe src="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/datei" title="Beleg {{.Gewaehlt.Name}}"></iframe>{{else}}<img src="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/datei" alt="Beleg {{.Gewaehlt.Name}}">{{end}}
 <a href="/reisen/{{.Reise.Nummer}}/belege/{{.Gewaehlt.ID}}/datei" target="_blank" rel="noopener">In voller Größe öffnen</a>
+</section>
+{{else if .Foto}}
+<section class="karte"><h2>Angaben zum {{fotoname .Foto}}</h2>
+<form id="beleg" class="seite-form" method="post" action="/reisen/{{.Reise.Nummer}}/fotos/{{.Foto.ID}}">
+{{template "belegfelder" .}}
+</form>
+<div class="zeile"><button class="knopf haupt" form="beleg">Beleg speichern</button><form method="post" action="/reisen/{{.Reise.Nummer}}/fotos/{{.Foto.ID}}/loeschen"><button class="knopf">Löschen</button></form></div>
+</section>
+<section class="bild" aria-label="Foto vom Handy">
+{{if eq .Foto.Typ "application/pdf"}}<iframe src="/reisen/{{.Reise.Nummer}}/fotos/{{.Foto.ID}}/datei" title="{{fotoname .Foto}}"></iframe>{{else}}<img src="/reisen/{{.Reise.Nummer}}/fotos/{{.Foto.ID}}/datei" alt="{{fotoname .Foto}}">{{end}}
+<a href="/reisen/{{.Reise.Nummer}}/fotos/{{.Foto.ID}}/datei" target="_blank" rel="noopener">In voller Größe öffnen</a>
 </section>
 {{else if .Offen}}
 <section class="karte"><h2>Neuer Beleg</h2>

@@ -41,9 +41,19 @@ var (
 		"schritte":  benenne, "kuerzel": kuerzel, "anzahl": anzahl,
 		"plan": plan, "kurzzeit": format("2.1., 15:04"),
 		"prozent": trip.Prozent, "eigenefrist": eigeneFrist,
-		"stand": func(s trip.Stand) string { return staende[s] },
+		"fotoname": fotoname,
+		"stand":    func(s trip.Stand) string { return staende[s] },
 	}
 )
+
+// fotoname bezeichnet eine Datei vom Handy, z. B. "Foto vom 18.1., 14:05".
+func fotoname(f trip.Foto) string {
+	name := "Foto"
+	if f.Typ == "application/pdf" {
+		name = "PDF"
+	}
+	return name + " vom " + f.Zeit.In(wien).Format("2.1., 15:04")
+}
 
 func format(f string) func(time.Time) string {
 	return func(t time.Time) string {

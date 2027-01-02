@@ -143,3 +143,80 @@ if (positionen && neuePosition) {
   waehrung.addEventListener('change', knoepfe);
   knoepfe();
 }
+
+// Seite mit dem QR-Code: neue Fotos nachladen, bis der Code abläuft.
+const eingang = document.getElementById('eingang');
+if (eingang) {
+  const code = document.getElementById('qr');
+  const ende = performance.now() + Number(code.dataset.sekunden) * 1000;
+  let bisher = '';
+  const frage = async () => {
+    const abgelaufen = performance.now() >= ende;
+    let gut = false;
+    try {
+      const r = await fetch(eingang.dataset.quelle);
+      // Nach dem Abmelden leitet der Server auf die Anmeldeseite um.
+      gut = r.ok && !r.redirected;
+      if (gut) {
+        const text = await r.text();
+        if (text !== bisher) eingang.replaceChildren(...new DOMParser().parseFromString(text, 'text/html').body.childNodes);
+        bisher = text;
+      }
+    } catch { gut = false; }
+    document.getElementById('eingang-fehler').hidden = gut;
+    if (abgelaufen) {
+      code.hidden = true;
+      document.getElementById('abgelaufen').hidden = false;
+      return;
+    }
+    setTimeout(frage, 3000);
+  };
+  frage();
+}
+
+// Hochladen am Handy: gleich nach der Auswahl senden. Große Fotos vorher
+// verkleinern, das spart Zeit und entfernt Angaben wie den Aufnahmeort.
+const hochladen = document.getElementById('hochladen');
+if (hochladen) {
+  const meldung = hochladen.querySelector('[role=status]');
+  const wahl = [...hochladen.querySelectorAll('input[type=file]')];
+  hochladen.querySelector('button').hidden = true;
+
+  const verkleinere = async (datei) => {
+    if (!datei.type.startsWith('image/')) return datei;
+    const bild = await createImageBitmap(datei);
+    const teil = Math.min(1, 2400 / Math.max(bild.width, bild.height));
+    const flaeche = document.createElement('canvas');
+    flaeche.width = Math.round(bild.width * teil);
+    flaeche.height = Math.round(bild.height * teil);
+    const stift = flaeche.getContext('2d');
+    stift.fillStyle = '#fff'; // durchsichtige Stellen würden sonst schwarz
+    stift.fillRect(0, 0, flaeche.width, flaeche.height);
+    stift.drawImage(bild, 0, 0, flaeche.width, flaeche.height);
+    const klein = await new Promise((fertig) => { flaeche.toBlob(fertig, 'image/jpeg', 0.85); });
+    return klein ? new File([klein], 'beleg.jpg', { type: 'image/jpeg' }) : datei;
+  };
+
+  for (const feld of wahl) {
+    feld.addEventListener('change', async () => {
+      if (!feld.files.length) return;
+      meldung.textContent = 'Wird hochgeladen …';
+      let datei = feld.files[0];
+      try {
+        datei = await verkleinere(datei);
+        const liste = new DataTransfer();
+        liste.items.add(datei);
+        feld.files = liste.files;
+      } catch { /* dann eben das Original, der Server prüft es */ }
+      if (datei.size > 10 * 1024 * 1024) {
+        meldung.textContent = 'Die Datei ist zu groß, höchstens 10 MB sind möglich.';
+        feld.value = '';
+        return;
+      }
+      for (const f of wahl) if (f !== feld) f.value = '';
+      hochladen.submit();
+    });
+  }
+  // Nach "Zurück" im Browser soll nichts Altes stehen.
+  addEventListener('pageshow', (e) => { if (e.persisted) { hochladen.reset(); meldung.textContent = ''; } });
+}

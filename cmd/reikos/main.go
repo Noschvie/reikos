@@ -164,12 +164,23 @@ func mailAusUmgebung() (s mail.Server, m trip.Meldungen, an bool, err error) {
 	if s.Benutzer != "" && s.Verschluesselung == mail.Keine {
 		return s, m, false, errors.New("SMTP_BENUTZER braucht SMTP_TLS, sonst ginge das Passwort unverschlüsselt übers Netz")
 	}
-	if m.Adresse = strings.TrimSuffix(os.Getenv("BASIS_URL"), "/"); m.Adresse != "" {
-		if u, e := url.Parse(m.Adresse); e != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
-			return s, m, false, fmt.Errorf("BASIS_URL: %q ist keine Adresse wie https://reisen.example.com", m.Adresse)
-		}
+	if m.Adresse, err = basisAusUmgebung(); err != nil {
+		return s, m, false, err
 	}
 	return s, m, true, nil
+}
+
+// basisAusUmgebung liest, unter welcher Adresse Browser reikos erreichen, für
+// Links in E-Mails und im QR-Code. Leer heißt: nicht bekannt.
+func basisAusUmgebung() (string, error) {
+	w := strings.TrimSuffix(os.Getenv("BASIS_URL"), "/")
+	if w == "" {
+		return "", nil
+	}
+	if u, err := url.Parse(w); err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("BASIS_URL: %q ist keine Adresse wie https://reisen.example.com", w)
+	}
+	return w, nil
 }
 
 // kurseAusUmgebung liest die Adresse für Wechselkurse. Ist KURSE_URL leer
@@ -211,6 +222,10 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
+	basis, err := basisAusUmgebung()
+	if err != nil {
+		return err
+	}
 	kurse, err := kurseAusUmgebung()
 	if err != nil {
 		return err
@@ -242,7 +257,7 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	}
 	s := &web.Server{
 		Dienst: dienst, Anmeldung: auth.NeuerDienst(verzeichnis, db), Gesund: db.Ping, Auftritt: auftritt,
-		SichereCookies: os.Getenv("HTTPS") == "ja",
+		SichereCookies: os.Getenv("HTTPS") == "ja", Basis: basis,
 	}
 	if beispiele {
 		s.NachAnmeldung = func(ctx context.Context, b trip.Benutzer) error {
