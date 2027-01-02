@@ -2,7 +2,7 @@
      SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */}}
 {{define "inhalt"}}<section class="karte anmelden"><h1>Beleg hochladen</h1>
 {{template "fehler" .Fehler}}
-{{if .Nummer}}{{if .Angekommen}}<div class="hinweis" role="status"><span><b>Angekommen.</b> Betrag und Datum ergänzt du am PC. Du kannst gleich den nächsten Beleg fotografieren.</span></div>{{end}}
+{{if .Nummer}}{{if .Angekommen}}<div class="hinweis" role="status"><span><b>Angekommen.</b> Betrag und Datum ergänzt du am PC. Du kannst gleich den nächsten Beleg hochladen.</span></div>{{end}}
 <p class="klein">Reise <span class="mono">{{.Nummer}}</span>, möglich bis {{zeitpunkt .Ablauf}}</p>
 <form id="hochladen" class="seite-form" method="post" enctype="multipart/form-data">
 <label class="knopf haupt dateiwahl">Foto aufnehmen<input class="nurlesen" name="datei" type="file" accept="image/jpeg" capture="environment"></label>

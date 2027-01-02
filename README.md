@@ -127,11 +127,11 @@ Der Server braucht dafür Zugang zu `https://api.frankfurter.dev`.
 
 Das Handy muss den Server erreichen, also im selben Netz oder per VPN verbunden sein. Am PC reikos über den Namen oder die IP-Adresse des Servers öffnen, nicht über `localhost`.
 
-1. **`reisender`:** In der genehmigten Beispielreise nach Salzburg **Mit dem Handy fotografieren**.
-2. Den QR-Code mit der Kamera des Handys scannen, den Link öffnen, **Foto aufnehmen**. Eine Anmeldung ist nicht nötig. Nach wenigen Sekunden erscheint das Foto am PC.
+1. **`reisender`:** In der genehmigten Beispielreise nach Salzburg **Vom Handy hochladen**.
+2. Den QR-Code mit der Kamera des Handys scannen, den Link öffnen, **Foto aufnehmen** oder mit **Foto oder PDF auswählen** eine vorhandene Datei nehmen. Eine Anmeldung ist nicht nötig. Nach wenigen Sekunden erscheint sie am PC.
 3. Am PC das Foto anklicken. Noch zählt es nicht zur Erstattung, und **Abrechnung einreichen** wird abgelehnt.
 4. Art, Datum und Betrag eintragen, **Beleg speichern**. Aus dem Foto ist ein Beleg geworden.
-5. Noch einmal **Mit dem Handy fotografieren**, dann **Fertig, zurück zur Reise**. Am Handy gilt der Code danach nicht mehr.
+5. Noch einmal **Vom Handy hochladen**, dann **Fertig, zurück zur Reise**. Am Handy gilt der Code danach nicht mehr.
 
 ### Steuer und Vorsteuer testen
 
@@ -173,7 +173,7 @@ Am PC zeigt die Reise einen QR-Code. Wer ihn scannt, kann ohne Anmeldung Fotos u
 - Den Schlüssel im Code speichert reikos nur als Hashwert. Er steht aber in der Adresse und damit im Protokoll eines vorgeschalteten Webservers, falls dieser Adressen mitschreibt.
 - **Adresse im Code:** `BASIS_URL` aus der `.env`. Ist sie leer, gilt die Adresse, unter der reikos am PC geöffnet ist.
 - Das Handy verkleinert Fotos vor dem Senden auf höchstens 2400 Pixel. Dabei fallen Angaben wie der Aufnahmeort weg. Schlägt das fehl, geht das Original hinaus.
-- Je Reise können höchstens 20 Fotos auf ihre Angaben warten. Solange eines wartet, lässt sich die Reise weder einreichen noch stornieren.
+- Je Reise können höchstens 20 Dateien auf ihre Angaben warten. Solange eine wartet, lässt sich die Reise weder einreichen noch stornieren.
 - **Für unterwegs** ohne VPN müsste reikos von außen erreichbar sein, und dann nur mit HTTPS.
 
 ## Anmeldung

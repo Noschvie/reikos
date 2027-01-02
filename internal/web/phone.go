@@ -86,7 +86,7 @@ func (s *Server) handy(w http.ResponseWriter, r *http.Request) {
 		fehlerseite(w, r, err)
 		return
 	}
-	zeige(w, r, http.StatusOK, "phone", "Mit dem Handy fotografieren", n)
+	zeige(w, r, http.StatusOK, "phone", "Vom Handy hochladen", n)
 }
 
 func (s *Server) handyBeenden(w http.ResponseWriter, r *http.Request) {

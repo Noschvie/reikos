@@ -296,7 +296,7 @@ func (d *Dienst) ReicheEin(ctx context.Context, b Benutzer, nr string, version i
 		return err
 	}
 	if r.Stand == Genehmigt && len(r.Fotos) > 0 {
-		return fehler("Zu Fotos vom Handy fehlen noch die Angaben. Bitte ergänzen oder die Fotos löschen.")
+		return fehler("Zu Dateien vom Handy fehlen noch die Angaben. Bitte ergänzen oder die Dateien löschen.")
 	}
 	return d.wechsle(ctx, r, Wechsel{Von: Genehmigt, Nach: Eingereicht, Version: version, Person: b.ID, Bemerkung: bemerkung, OhneFotos: true})
 }
