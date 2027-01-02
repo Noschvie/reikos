@@ -3,7 +3,7 @@
 {{define "inhalt"}}
 <div class="titel"><div>
 <div class="klein"><a href="/reisen">Meine Reisen</a> / <a class="mono" href="/reisen/{{.Reise.Nummer}}">{{.Reise.Nummer}}</a></div>
-<h1>Belege mit dem Handy fotografieren</h1>
+<h1>Belege vom Handy hochladen</h1>
 <p class="klein">{{.Reise.Ziel}}, {{zeitraum .Reise.Von .Reise.Bis}}</p>
 </div>
 <form method="post" action="/reisen/{{.Reise.Nummer}}/handy/beenden"><button class="knopf">Fertig, zurück zur Reise</button></form>
@@ -13,7 +13,7 @@
 <section class="karte"><h2>QR-Code</h2>
 <div id="qr" data-sekunden="{{.Sekunden}}" class="seite-form">
 <svg class="qr" viewBox="0 0 {{.Code.Seite}} {{.Code.Seite}}" shape-rendering="crispEdges" role="img" aria-label="QR-Code zum Hochladen"><path d="{{.Code.Pfad}}"/></svg>
-<ol class="klein"><li>Mit der Kamera des Handys scannen und den Link öffnen.</li><li>Beleg fotografieren, auch mehrere nacheinander.</li><li>Hier am PC Betrag und Datum ergänzen.</li></ol>
+<ol class="klein"><li>Mit der Kamera des Handys scannen und den Link öffnen.</li><li>Beleg fotografieren oder ein Foto oder PDF auswählen, das schon am Handy ist. Auch mehrere nacheinander.</li><li>Hier am PC Betrag und Datum ergänzen.</li></ol>
 <p class="klein">Gilt bis {{zeitpunkt .Ablauf}} und nur zum Hochladen für diese Reise. Das Handy muss im selben Netz wie dieser PC sein oder per VPN verbunden.</p>
 <details><summary>Link statt QR-Code</summary><p class="klein mono umbruch">{{.Link}}</p></details>
 </div>
@@ -22,9 +22,9 @@
 </section>
 <section class="karte"><h2>Angekommen</h2>
 <div id="eingang" data-quelle="/reisen/{{.Reise.Nummer}}/fotos" aria-live="polite">{{template "eingang" .Reise}}</div>
-<p class="hinweis fehler" id="eingang-fehler" role="alert" hidden>Die Liste wird gerade nicht aktualisiert. Deine Fotos findest du auf der Seite der Reise.</p>
+<p class="hinweis fehler" id="eingang-fehler" role="alert" hidden>Die Liste wird gerade nicht aktualisiert. Was schon angekommen ist, findest du auf der Seite der Reise.</p>
 </section>
 </div>
 {{end}}
 
-{{define "eingang"}}{{if .Fotos}}<ul class="fotos">{{range .Fotos}}<li><a href="/reisen/{{$.Nummer}}?beleg=foto-{{.ID}}">{{if eq .Typ "application/pdf"}}<span class="pdf" aria-hidden="true">PDF</span>{{else}}<img src="/reisen/{{$.Nummer}}/fotos/{{.ID}}/datei" alt="">{{end}}<span>{{fotoname .}}</span><span class="klein">Angaben ergänzen</span></a></li>{{end}}</ul>{{else}}<p class="klein">Noch nichts. Fotos erscheinen hier von selbst.</p>{{end}}{{end}}
+{{define "eingang"}}{{if .Fotos}}<ul class="fotos">{{range .Fotos}}<li><a href="/reisen/{{$.Nummer}}?beleg=foto-{{.ID}}">{{if eq .Typ "application/pdf"}}<span class="pdf" aria-hidden="true">PDF</span>{{else}}<img src="/reisen/{{$.Nummer}}/fotos/{{.ID}}/datei" alt="">{{end}}<span>{{fotoname .}}</span><span class="klein">Angaben ergänzen</span></a></li>{{end}}</ul>{{else}}<p class="klein">Noch nichts. Fotos und PDF erscheinen hier von selbst.</p>{{end}}{{end}}
