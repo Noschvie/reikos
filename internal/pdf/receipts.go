@@ -144,6 +144,10 @@ type einfuegung struct {
 	faktor     float64
 }
 
+// Ohne das legt die Bibliothek beim Lesen eines Belegs einen Ordner für
+// Einstellungen an und ändert dabei globale Variablen.
+func init() { api.DisableConfigDir() }
+
 func einstellungen() *model.Configuration {
 	k := model.NewStatelessConfiguration()
 	k.ValidationMode = model.ValidationRelaxed
