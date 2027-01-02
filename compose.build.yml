@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2027 Noschvie
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 # Baut das Image aus diesem Ordner, statt das fertige zu laden. Einschalten in der .env:
 # COMPOSE_FILE=compose.yml:compose.build.yml

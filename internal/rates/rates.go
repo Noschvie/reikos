@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2027 Noschvie
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Package rates holt Wechselkurse der Europäischen Zentralbank über den freien
 // Dienst Frankfurter (https://frankfurter.dev).

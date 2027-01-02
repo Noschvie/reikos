@@ -1,6 +1,6 @@
 # reikos
 
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-blue)](LICENSE)
 
 Reisekosten nach österreichischen Regeln: Reise anlegen, genehmigen, Belege erfassen, einreichen, prüfen. Ein Programm in Go mit PostgreSQL, Anmeldung über LDAP.
 
@@ -347,12 +347,10 @@ Die Schrift Geist steht unter der SIL Open Font License (`internal/web/static/GE
 
 ## Lizenz
 
-Copyright (C) 2027 Noschvie
+Required Notice: Copyright (c) 2027 Noschvie (https://github.com/Noschvie/reikos)
 
-This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+reikos steht unter der [PolyForm Noncommercial License 1.0.0](LICENSE). Für nicht kommerzielle Zwecke ist die Nutzung frei. **Kommerzielle Nutzung, auch intern in einem Unternehmen, braucht eine gesonderte Lizenz.** Wie man sie anfragt, steht in [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 
-This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [GNU Affero General Public License](LICENSE) for more details.
+SPDX-License-Identifier: `PolyForm-Noncommercial-1.0.0`
 
-SPDX-License-Identifier: `AGPL-3.0-or-later`
-
-Die AGPL verlangt, dass alle, die eine geänderte Version über das Netz nutzen, deren Quellcode bekommen können. Der Link „Quellcode“ in der Fußzeile zeigt auf dieses Repository (`internal/web/templates/layout.html`). Wer eine eigene Version betreibt, passt ihn an.
+Fassungen, die vor der Umstellung unter der AGPL-3.0-or-later veröffentlicht wurden, bleiben unter dieser Lizenz. Die fremden Bestandteile oben behalten ihre eigenen Lizenzen.

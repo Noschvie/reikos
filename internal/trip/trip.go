@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2027 Noschvie
-// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 // Package trip enthält den Ablauf einer Reise: anlegen, genehmigen, Belege
 // erfassen, einreichen. Gerechnet wird über rules.Regelwerk, gespeichert
