@@ -1,3 +1,6 @@
 /.env
 /volumes/
 /reikos
+# Der echte Firmenauftritt gehört nicht ins öffentliche Repository.
+/branding/*
+!/branding/README.md

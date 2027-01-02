@@ -49,6 +49,7 @@ jobs:
       - name: Starten
         run: |
           mkdir -p volumes/db volumes/ldap
+          cp branding.example/* branding/
           export USER_ID=$(id -u) GROUP_ID=$(id -g)
           docker compose up -d --wait --wait-timeout 180 reikos mail
       - name: LDAP
@@ -58,6 +59,10 @@ jobs:
       - name: Anmelden
         run: |
           curl -sSf -L -c cookies -b cookies -d benutzername=reisender -d "passwort=$TEST_PASSWORD" http://127.0.0.1:8080/anmelden | grep R-2026-148
+      - name: PDF mit Firmenauftritt
+        run: |
+          curl -sSf -b cookies http://127.0.0.1:8080/reisen/R-2026-146/abrechnung.pdf | head -c 5 | grep -a '%PDF-'
+          docker compose logs reikos | grep 'Musterfirma GmbH'
       - name: E-Mails
         run: |
           curl -sSf -L -c abrechner -b abrechner -d benutzername=abrechner -d "passwort=$TEST_PASSWORD" http://127.0.0.1:8080/anmelden -o /dev/null

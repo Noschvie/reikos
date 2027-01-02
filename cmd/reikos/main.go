@@ -23,6 +23,7 @@ import (
 
 	"github.com/Noschvie/reikos/internal/auth"
 	"github.com/Noschvie/reikos/internal/mail"
+	"github.com/Noschvie/reikos/internal/pdf"
 	"github.com/Noschvie/reikos/internal/postgres"
 	"github.com/Noschvie/reikos/internal/rates"
 	"github.com/Noschvie/reikos/internal/rules"
@@ -214,6 +215,11 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
+	auftritt, err := pdf.LiesAuftritt(cmp.Or(os.Getenv("BRANDING"), "branding"))
+	if err != nil {
+		return fmt.Errorf("Firmenauftritt: %w", err)
+	}
+	slog.Info("Layout der PDF", "firma", cmp.Or(auftritt.Firma, "neutral"))
 	db, err := postgres.Oeffne(ctx, datenbank)
 	if err != nil {
 		return err
@@ -235,7 +241,7 @@ func starte(adresse, datenbank string, beispiele bool) error {
 		slog.Info("E-Mails eingeschaltet", "server", post.Host, "port", post.Port)
 	}
 	s := &web.Server{
-		Dienst: dienst, Anmeldung: auth.NeuerDienst(verzeichnis, db), Gesund: db.Ping,
+		Dienst: dienst, Anmeldung: auth.NeuerDienst(verzeichnis, db), Gesund: db.Ping, Auftritt: auftritt,
 		SichereCookies: os.Getenv("HTTPS") == "ja",
 	}
 	if beispiele {
