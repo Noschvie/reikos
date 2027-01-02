@@ -67,7 +67,7 @@ func TestFotoVomHandy(t *testing.T) {
 		t.Fatalf("Foto fehlt am PC: %s", text)
 	}
 	_, text = lade(t, pc, reise+"?beleg=foto-"+foto[1])
-	enthaelt(t, text, "1 Foto vom Handy ohne Angaben", "Angaben zum Foto", "/fotos/"+foto[1]+"/datei")
+	enthaelt(t, text, "1 Datei vom Handy ohne Angaben", "Angaben zum Foto", "/fotos/"+foto[1]+"/datei")
 	angaben := url.Values{"art": {"taxi"}, "datum": {"2026-12-14"}, "betrag": {"abc"}, "satz": {"100"}}
 	status, text = schicke(t, pc, reise+"/fotos/"+foto[1], angaben)
 	if status != http.StatusUnprocessableEntity {
@@ -80,6 +80,17 @@ func TestFotoVomHandy(t *testing.T) {
 	if strings.Contains(text, "ohne Angaben") {
 		t.Error("Foto wartet noch")
 	}
+
+	// Ein vorhandenes PDF geht denselben Weg.
+	fotoformular(t, handy, link, []byte("%PDF-1.7\n"))
+	_, text = lade(t, pc, reise+"/fotos")
+	if foto = regexp.MustCompile(`beleg=foto-(\d+)`).FindStringSubmatch(text); foto == nil {
+		t.Fatalf("PDF fehlt am PC: %s", text)
+	}
+	_, text = lade(t, pc, reise+"?beleg=foto-"+foto[1])
+	enthaelt(t, text, "Angaben zum PDF", "<iframe")
+	_, text = schicke(t, pc, reise+"/fotos/"+foto[1], angaben)
+	enthaelt(t, text, "Angaben zum Beleg", "<iframe")
 
 	_, _ = schicke(t, pc, reise+"/handy/beenden", nil)
 	if status, text = fotoformular(t, handy, link, png); status != http.StatusGone {

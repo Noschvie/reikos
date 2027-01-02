@@ -97,7 +97,7 @@ func (d *Dienst) FotoHinzufuegen(ctx context.Context, schluessel string, datei [
 	}
 	err = d.speicher.FotoAnlegen(ctx, hash(schluessel), time.Now(), typ, datei)
 	if errors.Is(err, ErrZuViele) {
-		return fehler(fmt.Sprintf("Es warten schon %d Fotos auf ihre Angaben. Bitte zuerst am PC ergänzen.", MaxFotos))
+		return fehler(fmt.Sprintf("Es warten schon %d Dateien auf ihre Angaben. Bitte zuerst am PC ergänzen.", MaxFotos))
 	}
 	return err
 }
