@@ -163,7 +163,11 @@ func plan(e rules.Ergebnis) []planTag {
 			if farben[x.Land] == "" {
 				farben[x.Land] = fmt.Sprintf("land%d", (len(farben)-1)%3+1)
 			}
-			p.Stuecke = append(p.Stuecke, planTeil{x, farben[x.Land]})
+			farbe := farben[x.Land]
+			if t.Privat {
+				farbe = "privat"
+			}
+			p.Stuecke = append(p.Stuecke, planTeil{x, farbe})
 			p.Ausland = p.Ausland || x.Land != rules.Inland
 		}
 		if len(t.Teile) == 0 { // Reise aus einer älteren Version

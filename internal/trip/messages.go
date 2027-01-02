@@ -124,6 +124,9 @@ func (d *Dienst) meldungA1(betreff, satz string, r Reise) []Nachricht {
 func (d *Dienst) a1Angaben(r Reise) string {
 	t := fmt.Sprintf("Person: %s\nReise: %s\nZeitraum: %s\nOrt: %s (%s)\nName und Adresse am Zielort: %s\n",
 		r.Inhaber.Name, r.Nummer, r.tage(), r.Ziel, d.Landname(r.Land), r.Adresse)
+	if p := r.privateTage(); p != "" {
+		t += "Davon privat: " + p + "\n"
+	}
 	for _, w := range r.Weitere {
 		t += fmt.Sprintf("Weiterer Ort: %s (%s) ab %s\n", w.Ort, d.Landname(w.Land), w.Ab.Format("2.1.2006"))
 	}
@@ -147,6 +150,9 @@ func (d *Dienst) verfasse(an []string, betreff, satz string, r Reise, bemerkung 
 		ort += " (" + d.Landname(r.Land) + ")"
 	}
 	t += fmt.Sprintf("Person: %s\nReise: %s, %s\nZeitraum: %s\nZweck: %s\n", r.Inhaber.Name, r.Nummer, ort, r.tage(), r.Zweck)
+	if p := r.privateTage(); p != "" {
+		t += "Davon privat: " + p + "\n"
+	}
 	var l []Nachricht
 	for _, a := range an {
 		if a == "" {

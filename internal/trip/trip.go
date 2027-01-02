@@ -127,7 +127,9 @@ type Antrag struct {
 	Fahrt       rules.Fahrt
 	Kilometer   int
 	Naechtigung rules.Naechtigung
-	Essen       map[string]rules.Essen
+	// Essen und Privat stehen bei gespeicherten Reisen je Tag in der Berechnung.
+	Essen  map[string]rules.Essen
+	Privat map[string]bool
 }
 
 // Ausland sagt, ob das Ziel im Ausland liegt.

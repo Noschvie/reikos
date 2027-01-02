@@ -97,7 +97,7 @@ form:not(:has(input[name=fahrt][value=auto]:checked)) .nur-auto{display:none}
 /* Tagesplan */
 .plankopf{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-bottom:14px}
 .plankopf .zeile{gap:8px 12px}
-.tag{display:grid;grid-template-columns:92px minmax(160px,1fr) 52px 270px 84px;gap:18px;align-items:center;padding:12px 0;border-top:1px solid var(--ln)}
+.tag{display:grid;grid-template-columns:92px minmax(160px,1fr) 52px 330px 84px;gap:18px;align-items:center;padding:12px 0;border-top:1px solid var(--ln)}
 .tag.achse{padding:0 0 4px;border:0}
 .achse span:last-child{display:flex;justify-content:space-between}
 .tag strong{font-weight:500}
@@ -107,6 +107,7 @@ form:not(:has(input[name=fahrt][value=auto]:checked)) .nur-auto{display:none}
 .land1{fill:var(--l1);background:var(--l1)}
 .land2{fill:var(--l2);background:var(--l2)}
 .land3{fill:var(--l3);background:var(--l3)}
+.privat{fill:var(--ctl);background:var(--ctl);opacity:.45}
 .balken path{stroke:var(--ctl);stroke-width:1;vector-effect:non-scaling-stroke}
 .essen{display:flex;flex-wrap:wrap;gap:4px 18px}
 .laendertag,.anteile{grid-column:2/-1;margin:-4px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:2px 18px}

@@ -53,7 +53,7 @@
 
 <section class="karte plan">
 <div class="plankopf">
-<div><h2>Tagesplan</h2><p class="klein">{{if eq .Ergebnis.Methode "24stunden"}}Je angefangener Stunde ein Zwölftel, höchstens zwölf in 24 Stunden.{{else}}Je angefangener Stunde ein Zwölftel, höchstens zwölf am Tag.{{end}} Gestellte Essen hier anhaken.</p></div>
+<div><h2>Tagesplan</h2><p class="klein">{{if eq .Ergebnis.Methode "24stunden"}}Je angefangener Stunde ein Zwölftel, höchstens zwölf in 24 Stunden.{{else}}Je angefangener Stunde ein Zwölftel, höchstens zwölf am Tag.{{end}} Gestellte Essen hier anhaken. Für private Tage gibt es kein Taggeld.</p></div>
 <div class="zeile"><span class="name" id="nacht-name">Nächtigung</span><div class="wahl" role="radiogroup" aria-labelledby="nacht-name">{{range .Naechtigungen}}<label><input type="radio" id="nacht-{{.Wert}}" name="naechtigung" value="{{.Wert}}"{{if .Gewaehlt}} checked{{end}}><span>{{.Name}}</span></label>{{end}}</div></div>
 </div>
 <div class="tag achse" aria-hidden="true"><span></span><span class="klein"><span>0 Uhr</span><span>6</span><span>12</span><span>18</span><span>24</span></span></div>
@@ -83,12 +83,12 @@
 {{range .Kacheln}}<div{{if .Summe}} class="summe"{{end}}><span class="klein">{{.Name}}</span><b>{{.Wert}}</b><span class="klein">{{.Zusatz}}</span></div>
 {{end}}</section>{{end}}
 
-{{define "tage"}}<div id="tage">{{range plan .Ergebnis}}
+{{define "tage"}}<div id="tage">{{$mehrere := gt (len .Ergebnis.Tage) 1}}{{range plan .Ergebnis}}
 <div class="tag">
 <strong>{{wochentag .Datum}}</strong>
 {{template "balken" .}}
-<div class="mono">{{if ne $.Ergebnis.Methode "24stunden"}}{{.Zwoelftel}}/12{{end}}</div>
-<div class="essen"><label class="haken"><input type="checkbox" id="mittag-{{.Datum}}" name="mittag" value="{{.Datum}}"{{if .Essen.Mittag}} checked{{end}}>Mittagessen</label><label class="haken"><input type="checkbox" id="abend-{{.Datum}}" name="abend" value="{{.Datum}}"{{if .Essen.Abend}} checked{{end}}>Abendessen</label></div>
+<div class="mono">{{if ne $.Ergebnis.Methode "24stunden"}}{{if .Privat}}–{{else}}{{.Zwoelftel}}/12{{end}}{{end}}</div>
+<div class="essen">{{if not .Privat}}<label class="haken"><input type="checkbox" id="mittag-{{.Datum}}" name="mittag" value="{{.Datum}}"{{if .Essen.Mittag}} checked{{end}}>Mittagessen</label><label class="haken"><input type="checkbox" id="abend-{{.Datum}}" name="abend" value="{{.Datum}}"{{if .Essen.Abend}} checked{{end}}>Abendessen</label>{{end}}{{if or $mehrere .Privat}}<label class="haken"><input type="checkbox" id="privat-{{.Datum}}" name="privat" value="{{.Datum}}"{{if .Privat}} checked{{end}}>{{if .Privat}}Privater Tag{{else}}Privat{{end}}</label>{{end}}</div>
 <div class="betrag">{{if ne $.Ergebnis.Methode "24stunden"}}{{.Betrag}}{{end}}</div>
 {{template "laendertag" .}}
 </div>{{end}}

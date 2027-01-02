@@ -56,7 +56,7 @@ func (d *Dienst) Berechne(a Antrag) (rules.Ergebnis, error) {
 		return rules.Ergebnis{}, err
 	}
 	return d.regeln.Berechne(rules.Anfrage{
-		Von: a.Von, Bis: a.Bis, Route: r, Essen: a.Essen,
+		Von: a.Von, Bis: a.Bis, Route: r, Essen: a.Essen, Privat: a.Privat,
 		Naechtigung: a.Naechtigung, Fahrt: a.Fahrt, Kilometer: a.Kilometer,
 	})
 }
@@ -117,6 +117,9 @@ func (d *Dienst) pruefeAntrag(ctx context.Context, a Antrag, bisher string) (Ant
 	if err != nil {
 		return a, e, err
 	}
+	if len(e.PrivateTage()) == len(e.Tage) {
+		return a, e, fehler("Mindestens ein Tag der Reise muss dienstlich sein.")
+	}
 	projekte, err := d.Projektauswahl(ctx, bisher)
 	if err != nil {
 		return a, e, err
@@ -143,7 +146,7 @@ func (d *Dienst) pruefeAntrag(ctx context.Context, a Antrag, bisher string) (Ant
 // bereinige prüft die weiteren Orte und entfernt, was nicht zur Art der Reise
 // passt.
 func bereinige(a Antrag) (Antrag, error) {
-	a.Essen = nil // steht je Reisetag in der Berechnung
+	a.Essen, a.Privat = nil, nil // stehen je Reisetag in der Berechnung
 	if a.Fahrt != rules.Privatauto {
 		a.Kilometer = 0
 	}
