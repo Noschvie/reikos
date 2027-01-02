@@ -150,9 +150,17 @@ In der `.env` eintragen: `ZAHLUNG_TAGGELD=35,00` und `VORSTEUER_TAGGELD=ja`, dan
 4. Zweiter Beleg, Art **Treibstoff**, 60,00 €. Die 10,00 € Umsatzsteuer sind nicht abziehbar. Einreichen.
 5. **`abrechner`:** Unter **Steuer und Vorsteuer** stehen 15,00 € Vorsteuer aus dem Taggeld, 7,73 € aus dem Nächtigungsgeld und 4,00 € aus Belegen. Ein Hinweis meldet die Grenze von 5 Tagen ab 23.1.
 6. Taggeld steuerpflichtig **ab Sa, 23.1.** wählen und speichern: steuerpflichtig **57,50 €**, Vorsteuer aus dem Taggeld **12,27 €**. Der Schritt steht im Verlauf.
-7. **Prüfung abschließen**, dann **Auswertung** öffnen, Jänner 2027.
+7. **Prüfung abschließen**, dann **Auswertung** öffnen, Jänner 2027. Mehr dazu unter [Auswertung testen](#auswertung-testen).
 
 Danach die beiden Werte in der `.env` zurücksetzen. Die Testreise behält ihre Beträge.
+
+### Auswertung testen
+
+1. **`abrechner`:** **Auswertung** öffnen und zum Dezember 2026 blättern. Die Reise nach Linz steht unter **Je Projekt** bei **2041 Kundenportal**.
+2. **Ganzes Jahr 2026** wählen. Dazu kommt die Tabelle **Je Monat**.
+3. Auf das Projekt klicken. Die Seite zeigt nur noch dieses Projekt, aufgeteilt nach Ersatz, Person und Reise. **Alle Projekte** hebt die Auswahl auf.
+4. Auf eine Person klicken: dasselbe für die Person, aufgeteilt nach Projekten.
+5. Unter **Projekte** das Projekt umbenennen. In der Auswertung steht die Summe weiter in einer Zeile, mit dem neuen Namen.
 
 ### Abrechnung als PDF testen
 
@@ -213,6 +221,34 @@ Wer am Zug ist, bekommt eine E-Mail. Die Adresse kommt aus dem Verzeichnis (Attr
 3. **`abrechner`:** genehmigen. Es kommen „Reise genehmigt“ an `reisender@example.com` und „A1-Bescheinigung nötig“ an `a1@example.com`.
 4. **`reisender`:** Rückkehr und Einreise um einen Tag verschieben. Es kommt „A1-Bescheinigung: Angaben geändert“, sofern die Reise noch nicht vorbei ist.
 
+## Löschen nach der Aufbewahrungsfrist
+
+`AUFBEWAHRUNG_JAHRE` in der `.env` legt fest, nach wie vielen Jahren reikos Reisen endgültig löscht. **Leer (vorbelegt) heißt: nie.** Weniger als 7 nimmt das Programm nicht an. Geprüft wird beim Start und danach alle 24 Stunden.
+
+- **Beginn der Frist:** das Ende des Kalenderjahres, in dem die Reise endete. Kam der letzte Eintrag im Verlauf erst in einem späteren Jahr, zählt dieses. Mit 7 Jahren verschwindet eine Reise vom Dezember 2026, geprüft im Jänner 2027, am 1.1.2035.
+- **Gelöscht werden** geprüfte, ausbezahlte, stornierte, abgelehnte und zurückgezogene Reisen, jeweils samt Belegen, Dateien vom Handy und Verlauf. Dazu kommen nicht zustellbare E-Mails aus dieser Zeit und Konten, die ebenso lange nicht verwendet wurden und zu keiner Reise mehr gehören.
+- **Es bleiben** Reisen, die noch beantragt, genehmigt oder eingereicht sind. Ihre Nummern stehen als Warnung in `docker compose logs reikos`. Auch Projekte bleiben.
+- **Sicherungen** und schon heruntergeladene PDF enthalten die Daten weiterhin. Sie brauchen eine eigene Löschregel.
+
+Vor dem Einschalten mit der Buchhaltung klären:
+
+- Unterlagen zu einem anhängigen Abgabenverfahren sind länger aufzubewahren. So lange die Einstellung leeren, für einzelne Reisen geht das nicht.
+- Bei abweichendem Wirtschaftsjahr läuft die Frist erst ab dem Ende des Kalenderjahres, in dem das Wirtschaftsjahr endet. Dann ein Jahr mehr eintragen.
+- Für geförderte Projekte können längere Fristen gelten.
+
+### Löschen testen
+
+Nur auf einer Testinstanz. Gelöschtes kommt nur aus einer Sicherung zurück.
+
+1. Eine Reise bis **Prüfung abschließen** bringen und ihre Nummer merken, hier `R-2027-003`.
+2. Am Server die Reise um zehn Jahre zurückdatieren:
+   ```sh
+   docker compose exec db psql -U reikos -c "UPDATE reisen SET von = von - interval '10 years', bis = bis - interval '10 years' WHERE nummer = 'R-2027-003'" -c "UPDATE verlauf SET zeit = zeit - interval '10 years' WHERE reise = (SELECT id FROM reisen WHERE nummer = 'R-2027-003')"
+   ```
+3. In der `.env` `AUFBEWAHRUNG_JAHRE=7` eintragen, `docker compose up -d`.
+4. `docker compose logs reikos` meldet `geloescht=1`. Die Reise fehlt in allen Listen, die übrigen sind noch da.
+5. `AUFBEWAHRUNG_JAHRE=` wieder leeren, `docker compose up -d`.
+
 ## Entwickeln
 
 Nötig ist Go 1.27. Die Tests brauchen ein PostgreSQL und legen darin eigene Schemas an:
@@ -242,6 +278,13 @@ Gerechnet wird nur auf dem Server, in ganzen Cent. Die Berechnung wird mit dem A
 Nach der Genehmigung trägt die reisende Person ein, wie die Reise tatsächlich verlaufen ist. Nur dabei wird neu gerechnet, mit den Einstellungen von diesem Tag. Ziel, Zweck und Projekt bleiben wie genehmigt. Der Verlauf hält zu jeder Änderung Person, Zeit, alten und neuen Wert fest, bei Belegen ab dem ersten Einreichen. Ab dem Einreichen stehen die Beträge fest.
 
 Stellt sich nach der Prüfung ein Fehler heraus, öffnet ein Abrechner sie mit Begründung wieder, nie die eigene. Die Abrechnung ist dann wieder in Prüfung und lässt sich auch zurückgeben. Der Verlauf hält die bisher geprüfte und die neue Erstattung fest. Die Auswertung eines schon abgerechneten Monats kann sich dadurch ändern. Ausbezahlte Reisen lassen sich nicht wieder öffnen.
+
+## Auswertung
+
+Abrechner sehen unter **Auswertung** die Summen eines Monats oder eines Jahres: je Ersatz (Taggeld, Nächtigungsgeld, Kilometergeld, Belege), je Projekt, je Person und je Reise. Ein Klick auf ein Projekt oder eine Person schränkt alles darauf ein, beides zusammen geht auch.
+
+- Gezählt werden geprüfte und ausbezahlte Reisen, auch die eigenen. Eine Reise zählt zur Gänze in dem Monat, in dem sie endet.
+- Zusammengefasst wird nach der Projektnummer. Angezeigt wird der heutige Name, auch wenn die Reise unter einem früheren beantragt wurde.
 
 ## Was gerechnet wird
 
@@ -283,7 +326,7 @@ Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der R
 - **Belege:** mehrere Sätze je Beleg (20, 13, 10 und seit 1.7.2026 4,9 %, dazu 0 %). Der Steuerbetrag wird herausgerechnet und lässt sich korrigieren. Ausländische Belege enthalten keine österreichische Umsatzsteuer.
 - **Kein Abzug als Vorgabe** bei Treibstoff, Maut, Parken, Mietwagen, eigenem Essen und Geschäftsessen. Der Abrechner kann jeden Beleg anders einstufen, etwa bei einem reinen Elektroauto.
 - **Taggeld und Nächtigungsgeld:** 10 % herausgerechnet, nur bei Inlandsreisen und nur aus dem steuerfreien Teil. Vorgabe ist `nein`: Ein zu Unrecht abgezogener Betrag wäre eine Steuernachzahlung, ein nicht abgezogener lässt sich nachholen.
-- **Auswertung:** Summen je Monat über alle geprüften Reisen, für Abrechner. Sie ersetzt keine Buchung.
+- **Auswertung:** Summen über alle geprüften Reisen, für Abrechner, siehe [Auswertung](#auswertung). Sie ersetzt keine Buchung.
 
 ### Belege in Fremdwährung
 
@@ -304,6 +347,7 @@ Der Beleg wird mit Betrag und Währung erfasst, erstattet wird in Euro. Beim Spe
 | Steuerpflichtiger Teil | Lohnsteuerrichtlinien, Rz 722 und 724, Rechenbeispiele der [WKO](https://www.wko.at/noe/gewerbe-handwerk/bau/taggeld-abgaben.pdf) |
 | Fristen | Lohnsteuerrichtlinien, [Rz 718](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3/) (5 und 15 Tage), Rz 721 (6 Monate) und [Rz 735 bis 740c](https://linda.lindeverlag.at/Dokument/76545_10___5___3/) (§ 3 Abs. 1 Z 16b EStG) |
 | Private Tage | Lohnsteuerrichtlinien, [Rz 281](https://linda.lindeverlag.at/Dokument/76545_5___6___2/), [Rz 295 bis 295d](https://linda.lindeverlag.at/Dokument/76545_5___6___6___2/), [Rz 314a](https://linda.lindeverlag.at/Dokument/76545_5___6___7___7/), [Rz 318](https://linda.lindeverlag.at/Dokument/76545_5___6___8/), [VwGH 27.1.2011, 2010/15/0197](https://www.jusline.at/entscheidung/874690) |
+| Aufbewahrungsfrist | [§ 132 BAO](https://www.jusline.at/gesetz/bao/paragraf/132), [WKO](https://www.wko.at/steuern/aufbewahrungspflichten) |
 | Umsatzsteuersätze | [§ 10 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/10), Fassung ab 1.7.2026 |
 | Vorsteuer aus Pauschalen | [§ 13 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/13), [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/vorsteuer-bei-tages-und-naechtigungsgeldern.html), [WKO](https://www.wko.at/steuern/geschaeftsreisen-unternehmen) |
 | Kein Abzug bei Pkw, Bewirtung | [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/ausnahmen-vom-vorsteuerabzug.html) |
@@ -360,7 +404,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Nach der Genehmigung braucht es für ein anderes Ziel einen neuen Antrag. Eine Reise mit Belegen lässt sich nicht stornieren, für Stornokosten einer entfallenen Reise gibt es noch keinen Ablauf. Buchen, Auszahlen, Export und Vorschüsse fehlen.
 - Die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
-- Projekte haben nur Nummer und Name. Die Auswertung zeigt sie noch nicht.
+- Projekte haben nur Nummer und Name, kein Budget. Eine Reise gehört zu genau einem Projekt.
 - Keine Verwaltung von Benutzern, keine Vertretung.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.
 

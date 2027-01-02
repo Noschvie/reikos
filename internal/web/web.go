@@ -868,26 +868,6 @@ func (s *Server) steuer(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, reiseURL(nr, 0)+"#steuer", http.StatusSeeOther)
 }
 
-type auswertungSeite struct {
-	trip.Auswertung
-	Monat, Vorher, Nachher, Name string
-}
-
-func (s *Server) auswertung(w http.ResponseWriter, r *http.Request) {
-	m, err := time.Parse("2006-01", r.URL.Query().Get("monat"))
-	if err != nil {
-		jetzt := time.Now().In(wien)
-		m = time.Date(jetzt.Year(), jetzt.Month(), 1, 0, 0, 0, 0, time.UTC)
-	}
-	n := auswertungSeite{Monat: m.Format("2006-01"), Vorher: m.AddDate(0, -1, 0).Format("2006-01"), Nachher: m.AddDate(0, 1, 0).Format("2006-01"),
-		Name: fmt.Sprintf("%s %d", monate[m.Month()-1], m.Year())}
-	if n.Auswertung, err = s.Dienst.Auswertung(r.Context(), werFragt(r), n.Monat); err != nil {
-		fehlerseite(w, r, err)
-		return
-	}
-	zeige(w, r, http.StatusOK, "report", "Auswertung "+n.Name, n)
-}
-
 // liesBeleg übernimmt das Belegformular. Die Eingabe kommt auch bei einem
 // Fehler zurück, damit sie stehen bleibt.
 func liesBeleg(r *http.Request) (trip.Beleg, belegEingabe, error) {
