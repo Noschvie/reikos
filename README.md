@@ -143,9 +143,17 @@ In der `.env` eintragen: `ZAHLUNG_TAGGELD=35,00` und `VORSTEUER_TAGGELD=ja`, dan
 4. Zweiter Beleg, Art **Treibstoff**, 60,00 €. Die 10,00 € Umsatzsteuer sind nicht abziehbar. Einreichen.
 5. **`abrechner`:** Unter **Steuer und Vorsteuer** stehen 15,00 € Vorsteuer aus dem Taggeld, 7,73 € aus dem Nächtigungsgeld und 4,00 € aus Belegen. Ein Hinweis meldet die Grenze von 5 Tagen ab 23.1.
 6. Taggeld steuerpflichtig **ab Sa, 23.1.** wählen und speichern: steuerpflichtig **57,50 €**, Vorsteuer aus dem Taggeld **12,27 €**. Der Schritt steht im Verlauf.
-7. **Prüfung abschließen**, dann **Auswertung** öffnen, Jänner 2027.
+7. **Prüfung abschließen**, dann **Auswertung** öffnen, Jänner 2027. Mehr dazu unter [Auswertung testen](#auswertung-testen).
 
 Danach die beiden Werte in der `.env` zurücksetzen. Die Testreise behält ihre Beträge.
+
+### Auswertung testen
+
+1. **`abrechner`:** **Auswertung** öffnen und zum Dezember 2026 blättern. Die Reise nach Linz steht unter **Je Projekt** bei **2041 Kundenportal**.
+2. **Ganzes Jahr 2026** wählen. Dazu kommt die Tabelle **Je Monat**.
+3. Auf das Projekt klicken. Die Seite zeigt nur noch dieses Projekt, aufgeteilt nach Ersatz, Person und Reise. **Alle Projekte** hebt die Auswahl auf.
+4. Auf eine Person klicken: dasselbe für die Person, aufgeteilt nach Projekten.
+5. Unter **Projekte** das Projekt umbenennen. In der Auswertung steht die Summe weiter in einer Zeile, mit dem neuen Namen.
 
 ### Abrechnung als PDF testen
 
@@ -264,6 +272,13 @@ Nach der Genehmigung trägt die reisende Person ein, wie die Reise tatsächlich 
 
 Stellt sich nach der Prüfung ein Fehler heraus, öffnet ein Abrechner sie mit Begründung wieder, nie die eigene. Die Abrechnung ist dann wieder in Prüfung und lässt sich auch zurückgeben. Der Verlauf hält die bisher geprüfte und die neue Erstattung fest. Die Auswertung eines schon abgerechneten Monats kann sich dadurch ändern. Ausbezahlte Reisen lassen sich nicht wieder öffnen.
 
+## Auswertung
+
+Abrechner sehen unter **Auswertung** die Summen eines Monats oder eines Jahres: je Ersatz (Taggeld, Nächtigungsgeld, Kilometergeld, Belege), je Projekt, je Person und je Reise. Ein Klick auf ein Projekt oder eine Person schränkt alles darauf ein, beides zusammen geht auch.
+
+- Gezählt werden geprüfte und ausbezahlte Reisen, auch die eigenen. Eine Reise zählt zur Gänze in dem Monat, in dem sie endet.
+- Zusammengefasst wird nach der Projektnummer. Angezeigt wird der heutige Name, auch wenn die Reise unter einem früheren beantragt wurde.
+
 ## Was gerechnet wird
 
 - **Taggeld Inland:** 30 €. Dauert die Reise über 3 Stunden, zählt jede angefangene Stunde ein Zwölftel, höchstens zwölf je Kalendertag oder je 24 Stunden. Je gestelltem Mittag- oder Abendessen minus 15 €, nie unter null.
@@ -291,7 +306,7 @@ Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der R
 - **Belege:** mehrere Sätze je Beleg (20, 13, 10 und seit 1.7.2026 4,9 %, dazu 0 %). Der Steuerbetrag wird herausgerechnet und lässt sich korrigieren. Ausländische Belege enthalten keine österreichische Umsatzsteuer.
 - **Kein Abzug als Vorgabe** bei Treibstoff, Maut, Parken, Mietwagen, eigenem Essen und Geschäftsessen. Der Abrechner kann jeden Beleg anders einstufen, etwa bei einem reinen Elektroauto.
 - **Taggeld und Nächtigungsgeld:** 10 % herausgerechnet, nur bei Inlandsreisen und nur aus dem steuerfreien Teil. Vorgabe ist `nein`: Ein zu Unrecht abgezogener Betrag wäre eine Steuernachzahlung, ein nicht abgezogener lässt sich nachholen.
-- **Auswertung:** Summen je Monat über alle geprüften Reisen, für Abrechner. Sie ersetzt keine Buchung.
+- **Auswertung:** Summen über alle geprüften Reisen, für Abrechner, siehe [Auswertung](#auswertung). Sie ersetzt keine Buchung.
 
 ### Belege in Fremdwährung
 
@@ -366,7 +381,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Nach der Genehmigung braucht es für ein anderes Ziel einen neuen Antrag. Eine Reise mit Belegen lässt sich nicht stornieren, für Stornokosten einer entfallenen Reise gibt es noch keinen Ablauf. Buchen, Auszahlen, Export und Vorschüsse fehlen.
 - Die Vorschläge für Zielorte sind fest eingetragen (`internal/trip/trip.go`).
 - Eine geänderte Gruppe im Verzeichnis wirkt erst bei der nächsten Anmeldung. Ein gesperrtes Konto bleibt bis zum Ende der Sitzung angemeldet.
-- Projekte haben nur Nummer und Name. Die Auswertung zeigt sie noch nicht.
+- Projekte haben nur Nummer und Name, kein Budget. Eine Reise gehört zu genau einem Projekt.
 - Keine Verwaltung von Benutzern, keine Vertretung.
 - Belegbeträge werden von Hand eingegeben und nicht mit dem Bild verglichen.
 

@@ -231,3 +231,7 @@ details[open] summary{margin-bottom:12px}
 }
 .seite-form{display:flex;flex-direction:column;gap:16px}
 .plan{gap:0}
+
+/* Auswertung: gleich breite Spalten, damit die Tabellen untereinander fluchten */
+.gruppen{table-layout:fixed}
+.gruppen th:first-child{width:34%;overflow-wrap:anywhere}

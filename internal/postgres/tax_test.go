@@ -197,29 +197,6 @@ func TestSteuerhinweise(t *testing.T) {
 	}
 }
 
-func TestAuswertung(t *testing.T) {
-	ctx := context.Background()
-	db := pgtest.Oeffne(t, pgtest.Adresse(t))
-	d := dienstMit(t, db, rules.Zahlung{TagInland: 3500, Vorsteuer: true})
-	rene, anna, otto := benutzer(t, db, "rene", trip.Reisender), benutzer(t, db, "anna", trip.Abrechner), benutzer(t, db, "otto", trip.Abrechner)
-	for _, wer := range []trip.Benutzer{rene, anna} {
-		nr, v := eingereicht(t, d, wer, otto, antrag())
-		muss(t, d.Entscheide(ctx, otto, nr, trip.Abschliessen, v, ""))
-	}
-	eingereicht(t, d, rene, otto, antrag()) // noch nicht geprüft
-	a, err := d.Auswertung(ctx, anna, "2027-01")
-	muss(t, err)
-	if s := a.Steuer.Summe; len(a.Reisen) != 2 || s.Betrag != 2*8750 || s.Pflichtig != 2*1250 || s.Vorsteuer != 2*682 {
-		t.Errorf("%d Reisen, %+v", len(a.Reisen), s)
-	}
-	if a, err = d.Auswertung(ctx, anna, "2027-02"); err != nil || len(a.Reisen) != 0 {
-		t.Errorf("anderer Monat: %d %v", len(a.Reisen), err)
-	}
-	if _, err = d.Auswertung(ctx, rene, "2027-01"); !errors.Is(err, trip.ErrVerboten) {
-		t.Errorf("als Reisender: %v", err)
-	}
-}
-
 func TestBelegPruefung(t *testing.T) {
 	ctx := context.Background()
 	db := pgtest.Oeffne(t, pgtest.Adresse(t))

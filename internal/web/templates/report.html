@@ -1,13 +1,20 @@
 {{/* SPDX-FileCopyrightText: 2027 Noschvie
      SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */}}
 {{define "inhalt"}}
-<div class="titel"><div><h1>Auswertung {{.Name}}</h1><p class="klein">Geprüfte und ausbezahlte Reisen, die in diesem Monat enden, auch die eigenen. Wieder geöffnete fehlen, bis sie erneut geprüft sind.</p></div>
-<form class="zeile" method="get" action="/auswertung"><a class="knopf" href="?monat={{.Vorher}}">Voriger Monat</a><a class="knopf" href="?monat={{.Nachher}}">Nächster Monat</a></form></div>
+<div class="titel"><div><h1>Auswertung {{.Name}}</h1><p class="klein">Geprüfte und ausbezahlte Reisen, die in diesem {{if .Jahresansicht}}Jahr{{else}}Monat{{end}} enden, auch die eigenen. Wieder geöffnete fehlen, bis sie erneut geprüft sind.</p></div>
+<div class="zeile"><a class="knopf" href="{{.Vorher}}">{{if .Jahresansicht}}Voriges Jahr{{else}}Voriger Monat{{end}}</a><a class="knopf" href="{{.Nachher}}">{{if .Jahresansicht}}Nächstes Jahr{{else}}Nächster Monat{{end}}</a><a class="knopf" href="{{.AnsichtWechseln}}">{{if .Jahresansicht}}Aktueller Monat{{else}}Ganzes Jahr {{.Jahr}}{{end}}</a></div></div>
+{{if .Projekt}}<div class="hinweis"><span>Nur Projekt <b>{{.Projekt}}</b></span><a class="knopf" href="{{.AlleProjekte}}">Alle Projekte</a></div>{{end}}
+{{if .Person}}<div class="hinweis"><span>Nur Reisen von <b>{{.Person}}</b></span><a class="knopf" href="{{.AllePersonen}}">Alle Personen</a></div>{{end}}
 {{if .Reisen}}
 <section class="karte"><h2>Summen</h2>{{template "steuertabelle" .Steuer}}</section>
+{{range .Tabellen}}<section class="karte"><h2>{{.Titel}}</h2><div class="rollen"><table class="gruppen">
+<thead><tr><th scope="col">{{.Spalte}}</th><th scope="col" class="zahl">Reisen</th><th scope="col" class="zahl">Betrag</th><th scope="col" class="zahl">Steuerfrei</th><th scope="col" class="zahl">Steuerpflichtig</th><th scope="col" class="zahl">Vorsteuer</th></tr></thead>
+<tbody>{{range .Zeilen}}<tr><th scope="row"><a href="{{.Link}}">{{.Name}}</a></th><td class="zahl">{{.Reisen}}</td>{{with .Summe}}<td class="zahl">{{.Betrag}}</td><td class="zahl">{{.Frei}}</td><td class="zahl">{{.Pflichtig}}</td><td class="zahl">{{.Vorsteuer}}</td>{{end}}</tr>
+{{end}}</tbody></table></div></section>
+{{end}}
 <section class="karte"><h2>Je Reise</h2><div class="rollen"><table>
 <thead><tr><th scope="col">Person</th><th scope="col">Reise</th><th scope="col" class="zahl">Betrag</th><th scope="col" class="zahl">Steuerfrei</th><th scope="col" class="zahl">Steuerpflichtig</th><th scope="col" class="zahl">Vorsteuer</th></tr></thead>
-<tbody>{{range .Reisen}}<tr><th scope="row">{{.Inhaber.Name}}</th><td><a href="/reisen/{{.Nummer}}">{{.Nummer}}</a> {{.Ziel}}</td>{{with .Steuer.Summe}}<td class="zahl">{{.Betrag}}</td><td class="zahl">{{.Frei}}</td><td class="zahl">{{.Pflichtig}}</td><td class="zahl">{{.Vorsteuer}}</td>{{end}}</tr>
+<tbody>{{range .Reisen}}<tr><th scope="row">{{.Inhaber.Name}}</th><td><a href="/reisen/{{.Nummer}}">{{.Nummer}}</a> {{.Ziel}}<br><span class="klein">{{.Projekt}}</span></td>{{with .Steuer.Summe}}<td class="zahl">{{.Betrag}}</td><td class="zahl">{{.Frei}}</td><td class="zahl">{{.Pflichtig}}</td><td class="zahl">{{.Vorsteuer}}</td>{{end}}</tr>
 {{end}}</tbody></table></div></section>
-{{else}}<section class="karte"><p>In diesem Monat endet keine geprüfte Reise.</p></section>{{end}}
+{{else}}<section class="karte"><p>In diesem {{if .Jahresansicht}}Jahr{{else}}Monat{{end}} endet keine geprüfte Reise{{if or .Projekt .Person}} zu dieser Auswahl{{end}}.</p></section>{{end}}
 {{end}}
