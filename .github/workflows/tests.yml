@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2027 Noschvie
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 name: Tests
 on:
@@ -28,7 +28,7 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - name: Lizenzangabe in jeder Quelldatei
         run: |
-          fehlt=$(git grep -L 'SPDX-License-Identifier: AGPL-3.0-or-later' -- '*.go' '*.js' '*.css' '*.sql' '*.html' '*.svg' '*.yml' Dockerfile) || [ $? = 1 ] # 1 heißt: keine gefunden
+          fehlt=$(git grep -L 'SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0' -- '*.go' '*.js' '*.css' '*.sql' '*.html' '*.svg' '*.yml' Dockerfile) || [ $? = 1 ] # 1 heißt: keine gefunden
           test -z "$fehlt" || { echo "Ohne SPDX-Angabe: $fehlt"; exit 1; }
       - run: go vet ./...
       - run: go test -race ./...

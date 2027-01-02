@@ -1,5 +1,5 @@
 <!-- SPDX-FileCopyrightText: 2027 Noschvie
-     SPDX-License-Identifier: AGPL-3.0-or-later -->
+     SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 308 64">
 <path fill="#0f766e" d="M0 64V0L32 30L64 0V64H48V34L32 50L16 34V64Z"/>
 <circle fill="#f59e0b" cx="32" cy="8" r="8"/>

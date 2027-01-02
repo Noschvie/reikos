@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2027 Noschvie
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 FROM golang:1.27-alpine AS bau
 WORKDIR /src
@@ -10,6 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /reikos ./cmd/reikos
 
 FROM scratch
 COPY --from=bau /reikos /reikos
+COPY LICENSE COMMERCIAL-LICENSE.md /
 # Zum Prüfen von Zertifikaten, für Wechselkurse und einen Mailserver mit TLS
 COPY --from=bau /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 ENV ADRESSE=:8080

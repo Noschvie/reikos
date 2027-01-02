@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: 2027 Noschvie
--- SPDX-License-Identifier: AGPL-3.0-or-later
+-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 -- Zugang zum Hochladen ohne Anmeldung, über einen QR-Code. Je Reise gilt nur
 -- der zuletzt erzeugte.

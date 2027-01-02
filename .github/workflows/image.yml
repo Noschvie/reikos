@@ -1,5 +1,5 @@
 # SPDX-FileCopyrightText: 2027 Noschvie
-# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 # Baut das Image und veröffentlicht es als ghcr.io/noschvie/reikos, aber nur nach bestandenen Tests.
 name: Image
@@ -51,7 +51,7 @@ jobs:
             type=ref,event=pr
             type=sha
           labels: |
-            org.opencontainers.image.licenses=AGPL-3.0-or-later
+            org.opencontainers.image.licenses=PolyForm-Noncommercial-1.0.0
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
