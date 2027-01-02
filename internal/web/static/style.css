@@ -157,7 +157,7 @@ tbody a:hover{text-decoration:underline}
 #positionen{display:flex;flex-direction:column;gap:12px}
 .position{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .position .entfernen{grid-column:1/-1;justify-self:start}
-form:has(#ausland:checked) .inland-beleg{display:none}
+form:has(#ausland:checked) .inland-beleg,form:not(:has(#waehrung>option[value=EUR]:checked)) :is(.inland-beleg,.euro-beleg),form:has(#waehrung>option[value=EUR]:checked) .fremd{display:none}
 .rollen{overflow-x:auto}
 .rollen table{min-width:540px}
 .rollen th[scope=row]{font-weight:400}

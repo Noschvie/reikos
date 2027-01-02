@@ -99,9 +99,14 @@ func (s *Server) pdfDokument(ctx context.Context, wer trip.Benutzer, r trip.Reis
 			if b.Ausland {
 				z.Zusatz = []string{"Ausländischer Beleg"}
 			}
+			fremd := ""
+			if b.Fremd != nil {
+				fremd = b.Fremd.Summe()
+				z.Zusatz = append(z.Zusatz, fremd+" ("+b.Fremd.Kurstext()+")")
+			}
 			t.Zeilen = append(t.Zeilen, z)
 			d.Belege = append(d.Belege, pdf.Beleg{
-				Titel: "Beleg " + nr + ": " + b.Name, Angaben: strings.Join(slices.DeleteFunc([]string{art, tag, b.Betrag.String()}, func(t string) bool { return t == "" }), " · "), Typ: b.Typ,
+				Titel: "Beleg " + nr + ": " + b.Name, Angaben: strings.Join(slices.DeleteFunc([]string{art, tag, fremd, b.Betrag.String()}, func(t string) bool { return t == "" }), " · "), Typ: b.Typ,
 				Datei: func() ([]byte, error) {
 					_, datei, err := s.Dienst.BelegDatei(ctx, wer, r.Nummer, b.ID)
 					return datei, err

@@ -114,6 +114,15 @@ Als `reisender` eine **Neue Reise** anlegen:
 5. **Weiteren Ort hinzufügen:** Zürich, ab 19.1. um 10:00. Der Balken am Dienstag zeigt zwei Länder, das Taggeld wird geteilt.
 6. Dasselbe am Handy.
 
+### Beleg in Fremdwährung testen
+
+Der Server braucht dafür Zugang zu `https://api.frankfurter.dev`.
+
+1. **`reisender`:** In der genehmigten Beispielreise nach Salzburg **Beleg hinzufügen**, Datum 14.12.2026, Währung **USD**, Betrag 120,00, speichern. Darunter stehen der Betrag in Euro, der Kurs und sein Datum.
+2. Das Datum auf Sonntag, 13.12.2026 ändern. Es gilt der Kurs vom Freitag, 11.12.
+3. **Eigener Kurs** 1,20 eintragen: 120,00 USD ergeben **100,00 €**.
+4. Abrechnung einreichen. **`abrechner`:** Unter **Steuer und Vorsteuer** weist ein Hinweis auf den eigenen Kurs hin.
+
 ### Steuer und Vorsteuer testen
 
 In der `.env` eintragen: `ZAHLUNG_TAGGELD=35,00` und `VORSTEUER_TAGGELD=ja`, danach `docker compose up -d`.
@@ -139,7 +148,7 @@ Ab dem Einreichen gibt es auf der Seite der Reise **Abrechnung als PDF**, für d
 
 ## Abrechnung als PDF
 
-Die erste Seite zeigt die Reise, die Erstattung mit steuerfreiem und steuerpflichtigem Teil, das Taggeld nach Tagen, die Liste der Belege und die Freigaben. Dahinter kommen die Belege. Vorsteuer und Bemerkungen stehen nicht darin. Das PDF entsteht bei jedem Aufruf neu und wird nicht gespeichert.
+Die erste Seite zeigt die Reise, die Erstattung mit steuerfreiem und steuerpflichtigem Teil, das Taggeld nach Tagen, die Liste der Belege (bei Fremdwährung mit Betrag laut Beleg und Kurs) und die Freigaben. Dahinter kommen die Belege. Vorsteuer und Bemerkungen stehen nicht darin. Das PDF entsteht bei jedem Aufruf neu und wird nicht gespeichert.
 
 **Firmenauftritt:** Logo, Hausschrift, Farbe und Firmendaten liegen am Server im Ordner `branding`, den Git ignoriert. Was hineingehört, steht in [branding/README.md](branding/README.md). Ohne Dateien gilt ein neutrales Layout.
 
@@ -194,6 +203,7 @@ Der Test gegen ein echtes LDAP läuft nur, wenn `TEST_LDAP_URL` gesetzt ist, auf
 | `internal/trip` | Ablauf, Rechte und Prüfungen, Schnittstelle `Speicher` |
 | `internal/auth` | LDAP, Sitzungen, Sperre nach Fehlversuchen |
 | `internal/mail` | Versand des Postausgangs über SMTP |
+| `internal/rates` | Wechselkurse der EZB über Frankfurter |
 | `internal/postgres` | Speicherung. Migrationen in `migrations/`, sie laufen beim Start |
 | `internal/pdf` | Setzt die Abrechnung samt Belegen als PDF, liest den Firmenauftritt |
 | `internal/web` | Oberfläche (HTML vom Server, wenig JavaScript ohne Framework) |
@@ -234,6 +244,15 @@ Steuerfrei ist höchstens, was oben steht. Zahlt der Dienstgeber mehr, ist der R
 - **Taggeld und Nächtigungsgeld:** 10 % herausgerechnet, nur bei Inlandsreisen und nur aus dem steuerfreien Teil. Vorgabe ist `nein`: Ein zu Unrecht abgezogener Betrag wäre eine Steuernachzahlung, ein nicht abgezogener lässt sich nachholen.
 - **Auswertung:** Summen je Monat über alle geprüften Reisen, für Abrechner. Sie ersetzt keine Buchung.
 
+### Belege in Fremdwährung
+
+Der Beleg wird mit Betrag und Währung erfasst, erstattet wird in Euro. Beim Speichern holt reikos den Kurs der Europäischen Zentralbank vom Belegdatum. An Wochenenden und Feiertagen gilt der letzte Kurs davor, bei einem Datum in der Zukunft der letzte verfügbare. Betrag, Währung, Kurs und Kursdatum werden mit dem Beleg gespeichert. Neu geholt wird der Kurs nur, wenn sich Währung oder Belegdatum ändern oder ein eigener Kurs entfernt wird.
+
+- **Eigener Kurs:** geht immer vor, etwa bei gewechseltem Bargeld. Nötig ist er, wenn kein Kurs abrufbar ist, und bei Währungen ohne EZB-Kurs. Der Abrechner bekommt einen Hinweis.
+- **Kreditkarte:** Steht der Betrag in Euro auf der Abrechnung, kann man ihn direkt in Euro eintragen.
+- **Umsatzsteuer:** Ein Beleg in Fremdwährung gilt als ausländisch und enthält keine österreichische Umsatzsteuer.
+- **Quelle:** der freie Dienst [Frankfurter](https://frankfurter.dev), beschränkt auf die Kurse der EZB. Übertragen werden nur Währung und Datum, der Dienst sieht außerdem die IP-Adresse des Servers. `KURSE_URL` in der `.env` stellt auf eine eigene Instanz um, leer gesetzt schaltet es die Abfrage ab.
+
 ### Quellen
 
 | Was | Quelle |
@@ -259,6 +278,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Die Kürzung um 15 € je Essen gilt auch an angebrochenen Tagen voll.
 - Für die 3-Stunden-Grenze zählen mehrere Länder ohne Heimkehr dazwischen zusammen.
 - Als Nacht zählen 22 bis 6 Uhr. Jeder Wechsel des Kalendertags zählt als Nacht.
+- Belege in Fremdwährung werden zum EZB-Kurs vom Belegdatum umgerechnet, nicht zum Kurs der Zahlung.
 - Parken zählt zu den Kosten für Pkw. Die Quellen nennen Garagen und Maut, Parkgebühren aber nicht ausdrücklich.
 - Aus steuerpflichtigem Taggeld wird keine Vorsteuer abgezogen, auch nicht, wenn nur eine Frist überschritten ist.
 - Nach 24 Stunden gerechnet gehört ein Zeitraum zu dem Tag, an dem er beginnt. Ab diesem Tag wirkt eine Frist. Der Inlandsanteil einer Auslandsreise zählt dabei ganz zum ersten Reisetag.
@@ -268,6 +288,7 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 
 - Wird Vorsteuer aus Taggeld und Nächtigungsgeld abgezogen? Falls ja, auch aus dem Inlandsanteil einer Auslandsreise?
 - Gilt Parken als Pkw-Kosten ohne Abzug?
+- Welcher Kurs gilt für Belege in Fremdwährung: EZB-Kurs vom Belegdatum oder die Kreditkartenabrechnung? Werden Gebühren der Karte ersetzt?
 - Gibt es reine Elektroautos, bei denen der Abzug zusteht?
 
 **Offene Fragen an die Personalverrechnung:**
@@ -290,7 +311,6 @@ Die Regeln sind nicht von einer Personalverrechnung geprüft. **Annahmen, zu den
 - Alle Zeiten sind österreichische Zeit. Die Zeitumstellung bleibt unberücksichtigt.
 - Keine Jahresgrenze und keine Mitfahrenden beim Kilometergeld.
 - Ob ein Beleg alle Merkmale einer Rechnung hat, prüft das Programm nicht. Die Vorsteuer aus Belegen ist daher vorläufig.
-- Belege in Fremdwährung müssen von Hand in Euro umgerechnet werden.
 - Keine Prüfung, ob das Ziel weit genug vom Dienstort entfernt ist.
 - Die A1-Bescheinigung beantragt reikos nicht selbst, es meldet nur die Angaben dafür. Für Länder außerhalb von EU, EWR, Schweiz und Vereinigtem Königreich meldet es nichts, dort können andere Bescheinigungen nötig sein.
 - Nach der Genehmigung braucht es für ein anderes Ziel einen neuen Antrag. Eine Reise mit Belegen lässt sich nicht stornieren, für Stornokosten einer entfallenen Reise gibt es noch keinen Ablauf. Buchen, Auszahlen, Export und Vorschüsse fehlen.

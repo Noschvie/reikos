@@ -112,11 +112,12 @@ const positionen = document.getElementById('positionen');
 const neuePosition = document.getElementById('position-neu');
 if (positionen && neuePosition) {
   const art = document.getElementById('art');
+  const waehrung = document.getElementById('waehrung');
   const vorschlag = () => art.selectedOptions[0].dataset.satz;
   let letzter = vorschlag();
   const knoepfe = () => {
     for (const k of positionen.querySelectorAll('.entfernen')) k.hidden = positionen.children.length < 2;
-    neuePosition.hidden = positionen.children.length >= 6 || document.getElementById('ausland').checked;
+    neuePosition.hidden = positionen.children.length >= 6 || document.getElementById('ausland').checked || waehrung.value !== 'EUR';
   };
   art.addEventListener('change', () => {
     const satz = positionen.querySelector('select');
@@ -139,5 +140,6 @@ if (positionen && neuePosition) {
     if (!e.target.checked && satz.value === '0') satz.value = vorschlag();
     knoepfe();
   });
+  waehrung.addEventListener('change', knoepfe);
   knoepfe();
 }

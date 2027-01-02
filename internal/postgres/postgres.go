@@ -202,7 +202,7 @@ func (s *DB) verlauf(ctx context.Context, nr string) ([]trip.Eintrag, error) {
 
 // belege liest die Belege einer Reise oder, bei leerer Nummer, aller Reisen.
 func (s *DB) belege(ctx context.Context, nr string) (map[string][]trip.Beleg, error) {
-	zeilen, err := s.db.QueryContext(ctx, `SELECT r.nummer, b.id, b.art, b.name, b.betrag, coalesce(b.datum::text, ''), b.ausland, b.positionen, b.abzug, b.typ
+	zeilen, err := s.db.QueryContext(ctx, `SELECT r.nummer, b.id, b.art, b.name, b.betrag, coalesce(b.datum::text, ''), b.ausland, b.positionen, b.fremd, b.abzug, b.typ
 		FROM belege b JOIN reisen r ON r.id = b.reise WHERE $1 = '' OR r.nummer = $1 ORDER BY b.id`, nr)
 	if err != nil {
 		return nil, err
@@ -212,12 +212,17 @@ func (s *DB) belege(ctx context.Context, nr string) (map[string][]trip.Beleg, er
 	for zeilen.Next() {
 		var n string
 		var b trip.Beleg
-		var positionen []byte
-		if err := zeilen.Scan(&n, &b.ID, &b.Art, &b.Name, &b.Betrag, &b.Datum, &b.Ausland, &positionen, &b.Abzug, &b.Typ); err != nil {
+		var positionen, fremd []byte
+		if err := zeilen.Scan(&n, &b.ID, &b.Art, &b.Name, &b.Betrag, &b.Datum, &b.Ausland, &positionen, &fremd, &b.Abzug, &b.Typ); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(positionen, &b.Positionen); err != nil {
 			return nil, err
+		}
+		if fremd != nil {
+			if err := json.Unmarshal(fremd, &b.Fremd); err != nil {
+				return nil, err
+			}
 		}
 		m[n] = append(m[n], b)
 	}
@@ -390,16 +395,29 @@ func (s *DB) ReiseAendern(ctx context.Context, r trip.Reise, v trip.Vermerk) err
 	})
 }
 
+// fremdOderNull liefert die Angaben zur fremden Währung als JSON.
+func fremdOderNull(f *trip.Fremdbetrag) (sql.NullString, error) {
+	if f == nil {
+		return sql.NullString{}, nil
+	}
+	b, err := json.Marshal(f)
+	return sql.NullString{String: string(b), Valid: true}, err
+}
+
 // BelegAnlegen speichert einen Beleg samt Datei.
 func (s *DB) BelegAnlegen(ctx context.Context, nr string, v trip.Vermerk, b trip.Beleg, datei []byte) (int64, error) {
 	positionen, err := json.Marshal(b.Positionen)
 	if err != nil {
 		return 0, err
 	}
+	fremd, err := fremdOderNull(b.Fremd)
+	if err != nil {
+		return 0, err
+	}
 	var neu int64
 	err = s.geaendert(ctx, nr, &v, func(tx *sql.Tx, id int64) error {
-		err := tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
-			id, b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.Typ, datei).Scan(&neu)
+		err := tx.QueryRowContext(ctx, "INSERT INTO belege (reise, art, name, betrag, datum, ausland, positionen, fremd, typ, datei) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+			id, b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), fremd, b.Typ, datei).Scan(&neu)
 		for i := range v.Aenderungen {
 			v.Aenderungen[i].Beleg = neu
 		}
@@ -414,10 +432,14 @@ func (s *DB) BelegAendern(ctx context.Context, nr string, v trip.Vermerk, b trip
 	if err != nil {
 		return err
 	}
+	fremd, err := fremdOderNull(b.Fremd)
+	if err != nil {
+		return err
+	}
 	return s.geaendert(ctx, nr, &v, func(tx *sql.Tx, id int64) error {
-		return getroffen(tx.ExecContext(ctx, `UPDATE belege SET art = $1, name = $2, betrag = $3, datum = $4, ausland = $5, positionen = $6,
+		return getroffen(tx.ExecContext(ctx, `UPDATE belege SET art = $1, name = $2, betrag = $3, datum = $4, ausland = $5, positionen = $6, fremd = $9,
 			abzug = CASE WHEN art = $1 AND ausland = $5 THEN abzug END WHERE id = $7 AND reise = $8`,
-			b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.ID, id))
+			b.Art, b.Name, b.Betrag, b.Datum, b.Ausland, string(positionen), b.ID, id, fremd))
 	})
 }
 

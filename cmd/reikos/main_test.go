@@ -68,3 +68,18 @@ func TestMailAusUmgebung(t *testing.T) {
 		}
 	}
 }
+
+func TestKurseAusUmgebung(t *testing.T) {
+	for w, soll := range map[string]string{"": "", "http://kurse:8080": "http://kurse:8080"} {
+		t.Setenv("KURSE_URL", w)
+		if u, err := kurseAusUmgebung(); err != nil || u != soll {
+			t.Errorf("%q: %q %v", w, u, err)
+		}
+	}
+	for _, w := range []string{"nein", "api.frankfurter.dev", "ftp://x"} {
+		t.Setenv("KURSE_URL", w)
+		if _, err := kurseAusUmgebung(); err == nil {
+			t.Errorf("%q angenommen", w)
+		}
+	}
+}

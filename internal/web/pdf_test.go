@@ -63,13 +63,14 @@ func TestPDFDokument(t *testing.T) {
 		r := trip.Reise{Nummer: "R-1", Stand: trip.Eingereicht, PflichtigAb: "2027-01-19", Inhaber: trip.Benutzer{Name: "Rene"}, Antrag: trip.Antrag{
 			Ziel: "Graz", Land: rules.Inland, Von: time.Date(2027, 1, 18, 7, 30, 0, 0, time.UTC), Bis: time.Date(2027, 1, 20, 15, 0, 0, 0, time.UTC),
 			Fahrt: rules.Privatauto, Kilometer: 400, Naechtigung: rules.Pauschale, Essen: map[string]rules.Essen{"2027-01-19": {Mittag: true}}},
-			Belege:  []trip.Beleg{{ID: 1, Art: trip.ArtParken, Name: "Garage", Betrag: 1200, Typ: "image/png"}},
+			Belege: []trip.Beleg{{ID: 1, Art: trip.ArtParken, Name: "Garage", Betrag: 1200, Typ: "image/png"},
+				{ID: 2, Art: trip.ArtHotel, Name: "Hotel", Betrag: 10858, Ausland: true, Typ: "image/png", Fremd: &trip.Fremdbetrag{Waehrung: "USD", Betrag: 12000, Kurs: 1105200, KursVom: "2026-12-11"}}},
 			Verlauf: []trip.Eintrag{{Nach: trip.Beantragt, Bemerkung: "intern"}, {Nach: trip.Genehmigt, Person: "Anna", Bemerkung: "intern"}}}
 		if r.Berechnung, err = s.Dienst.Berechne(r.Antrag); err != nil {
 			t.Fatal(err)
 		}
 		d := s.pdfDokument(t.Context(), trip.Benutzer{}, r, time.Date(2027, 1, 20, 23, 30, 0, 0, time.UTC))
-		if d.Warnung == "" || d.Erstellt.Format("2.1. 15:04") != "21.1. 00:30" || len(d.Belege) != 1 {
+		if d.Warnung == "" || d.Erstellt.Format("2.1. 15:04") != "21.1. 00:30" || len(d.Belege) != 2 || !strings.Contains(d.Belege[1].Angaben, "120,00 USD · 108,58 €") {
 			t.Errorf("%s: %q %v", methode, d.Warnung, d.Erstellt)
 		}
 		var alles strings.Builder
@@ -82,7 +83,7 @@ func TestPDFDokument(t *testing.T) {
 				alles.WriteString(strings.Join(append(z.Zellen, z.Zusatz...), "|") + "\n")
 			}
 		}
-		enthaelt(t, alles.String(), "400 km zu 0,50 €", "2 Nächte zu 17,00 €", "Garage", "Anna", "steuerpflichtig ab 19.1.2027", "|"+r.Erstattung().String(), "|"+r.Berechnung.Taggeld.String())
+		enthaelt(t, alles.String(), "400 km zu 0,50 €", "2 Nächte zu 17,00 €", "Garage", "120,00 USD (1 € = 1,1052 USD, EZB-Kurs vom 11.12.2026)", "Anna", "steuerpflichtig ab 19.1.2027", "|"+r.Erstattung().String(), "|"+r.Berechnung.Taggeld.String())
 		for _, geheim := range []string{"intern", "Vorsteuer"} {
 			if strings.Contains(alles.String(), geheim) {
 				t.Errorf("%s steht im PDF", geheim)

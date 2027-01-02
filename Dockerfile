@@ -10,6 +10,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /reikos ./cmd/reikos
 
 FROM scratch
 COPY --from=bau /reikos /reikos
+# Zum Prüfen von Zertifikaten, für Wechselkurse und einen Mailserver mit TLS
+COPY --from=bau /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 ENV ADRESSE=:8080
 EXPOSE 8080
 USER 1000:1000
