@@ -199,6 +199,20 @@ func kurseAusUmgebung() (string, error) {
 	return w, nil
 }
 
+// aufbewahrungAusUmgebung liest, nach wie vielen Jahren Reisen gelöscht
+// werden. Leer heißt nie, dann ist das Ergebnis 0.
+func aufbewahrungAusUmgebung() (int, error) {
+	w := os.Getenv("AUFBEWAHRUNG_JAHRE")
+	if w == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(w)
+	if err != nil || n < trip.MinAufbewahrung || n > 100 {
+		return 0, fmt.Errorf("AUFBEWAHRUNG_JAHRE: möglich sind %d bis 100 oder leer, nicht %q", trip.MinAufbewahrung, w)
+	}
+	return n, nil
+}
+
 func starte(adresse, datenbank string, beispiele bool) error {
 	ctx, stopp := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopp()
@@ -230,6 +244,10 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
+	jahre, err := aufbewahrungAusUmgebung()
+	if err != nil {
+		return err
+	}
 	auftritt, err := pdf.LiesAuftritt(cmp.Or(os.Getenv("BRANDING"), "branding"))
 	if err != nil {
 		return fmt.Errorf("Firmenauftritt: %w", err)
@@ -254,6 +272,15 @@ func starte(adresse, datenbank string, beispiele bool) error {
 		}()
 		defer func() { stopp(); <-fertig }() // vor db.Close
 		slog.Info("E-Mails eingeschaltet", "server", post.Host, "port", post.Port)
+	}
+	if jahre > 0 {
+		fertig := make(chan struct{})
+		go func() {
+			defer close(fertig)
+			trip.Raeume(ctx, db, jahre, 24*time.Hour)
+		}()
+		defer func() { stopp(); <-fertig }() // vor db.Close
+		slog.Info("Löschen nach der Aufbewahrungsfrist eingeschaltet", "jahre", jahre)
 	}
 	s := &web.Server{
 		Dienst: dienst, Anmeldung: auth.NeuerDienst(verzeichnis, db), Gesund: db.Ping, Auftritt: auftritt,

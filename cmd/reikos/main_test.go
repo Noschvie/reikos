@@ -83,3 +83,19 @@ func TestKurseAusUmgebung(t *testing.T) {
 		}
 	}
 }
+
+func TestAufbewahrungAusUmgebung(t *testing.T) {
+	for w, soll := range map[string]int{"": 0, "7": 7, "10": 10} {
+		t.Setenv("AUFBEWAHRUNG_JAHRE", w)
+		if n, err := aufbewahrungAusUmgebung(); err != nil || n != soll {
+			t.Errorf("%q: %d %v", w, n, err)
+		}
+	}
+	// Ein Tippfehler darf nichts löschen.
+	for _, w := range []string{"0", "1", "6", "-7", "101", "7 Jahre", "sieben"} {
+		t.Setenv("AUFBEWAHRUNG_JAHRE", w)
+		if _, err := aufbewahrungAusUmgebung(); err == nil {
+			t.Errorf("%q angenommen", w)
+		}
+	}
+}
