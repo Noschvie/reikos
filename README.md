@@ -206,6 +206,34 @@ Wer am Zug ist, bekommt eine E-Mail. Die Adresse kommt aus dem Verzeichnis (Attr
 3. **`abrechner`:** genehmigen. Es kommen „Reise genehmigt“ an `reisender@example.com` und „A1-Bescheinigung nötig“ an `a1@example.com`.
 4. **`reisender`:** Rückkehr und Einreise um einen Tag verschieben. Es kommt „A1-Bescheinigung: Angaben geändert“, sofern die Reise noch nicht vorbei ist.
 
+## Löschen nach der Aufbewahrungsfrist
+
+`AUFBEWAHRUNG_JAHRE` in der `.env` legt fest, nach wie vielen Jahren reikos Reisen endgültig löscht. **Leer (vorbelegt) heißt: nie.** Weniger als 7 nimmt das Programm nicht an. Geprüft wird beim Start und danach alle 24 Stunden.
+
+- **Beginn der Frist:** das Ende des Kalenderjahres, in dem die Reise endete. Kam der letzte Eintrag im Verlauf erst in einem späteren Jahr, zählt dieses. Mit 7 Jahren verschwindet eine Reise vom Dezember 2026, geprüft im Jänner 2027, am 1.1.2035.
+- **Gelöscht werden** geprüfte, ausbezahlte, stornierte, abgelehnte und zurückgezogene Reisen, jeweils samt Belegen, Dateien vom Handy und Verlauf. Dazu kommen nicht zustellbare E-Mails aus dieser Zeit und Konten, die ebenso lange nicht verwendet wurden und zu keiner Reise mehr gehören.
+- **Es bleiben** Reisen, die noch beantragt, genehmigt oder eingereicht sind. Ihre Nummern stehen als Warnung in `docker compose logs reikos`. Auch Projekte bleiben.
+- **Sicherungen** und schon heruntergeladene PDF enthalten die Daten weiterhin. Sie brauchen eine eigene Löschregel.
+
+Vor dem Einschalten mit der Buchhaltung klären:
+
+- Unterlagen zu einem anhängigen Abgabenverfahren sind länger aufzubewahren. So lange die Einstellung leeren, für einzelne Reisen geht das nicht.
+- Bei abweichendem Wirtschaftsjahr läuft die Frist erst ab dem Ende des Kalenderjahres, in dem das Wirtschaftsjahr endet. Dann ein Jahr mehr eintragen.
+- Für geförderte Projekte können längere Fristen gelten.
+
+### Löschen testen
+
+Nur auf einer Testinstanz. Gelöschtes kommt nur aus einer Sicherung zurück.
+
+1. Eine Reise bis **Prüfung abschließen** bringen und ihre Nummer merken, hier `R-2027-003`.
+2. Am Server die Reise um zehn Jahre zurückdatieren:
+   ```sh
+   docker compose exec db psql -U reikos -c "UPDATE reisen SET von = von - interval '10 years', bis = bis - interval '10 years' WHERE nummer = 'R-2027-003'" -c "UPDATE verlauf SET zeit = zeit - interval '10 years' WHERE reise = (SELECT id FROM reisen WHERE nummer = 'R-2027-003')"
+   ```
+3. In der `.env` `AUFBEWAHRUNG_JAHRE=7` eintragen, `docker compose up -d`.
+4. `docker compose logs reikos` meldet `geloescht=1`. Die Reise fehlt in allen Listen, die übrigen sind noch da.
+5. `AUFBEWAHRUNG_JAHRE=` wieder leeren, `docker compose up -d`.
+
 ## Entwickeln
 
 Nötig ist Go 1.27. Die Tests brauchen ein PostgreSQL und legen darin eigene Schemas an:
@@ -283,6 +311,7 @@ Der Beleg wird mit Betrag und Währung erfasst, erstattet wird in Euro. Beim Spe
 | Aufteilung, Flug, Essen, Beispiele | [Lohnsteuerrichtlinien 2002, Rz 722 bis 729](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3___2/) (Abdruck im Linde Verlag) |
 | Steuerpflichtiger Teil | Lohnsteuerrichtlinien, Rz 722 und 724, Rechenbeispiele der [WKO](https://www.wko.at/noe/gewerbe-handwerk/bau/taggeld-abgaben.pdf) |
 | Fristen | Lohnsteuerrichtlinien, [Rz 718](https://linda.lindeverlag.at/Dokument/76545_10___5___1___3/) (5 und 15 Tage), Rz 721 (6 Monate) und [Rz 735 bis 740c](https://linda.lindeverlag.at/Dokument/76545_10___5___3/) (§ 3 Abs. 1 Z 16b EStG) |
+| Aufbewahrungsfrist | [§ 132 BAO](https://www.jusline.at/gesetz/bao/paragraf/132), [WKO](https://www.wko.at/steuern/aufbewahrungspflichten) |
 | Umsatzsteuersätze | [§ 10 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/10), Fassung ab 1.7.2026 |
 | Vorsteuer aus Pauschalen | [§ 13 UStG 1994](https://www.jusline.at/gesetz/ustg/paragraf/13), [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/vorsteuer-bei-tages-und-naechtigungsgeldern.html), [WKO](https://www.wko.at/steuern/geschaeftsreisen-unternehmen) |
 | Kein Abzug bei Pkw, Bewirtung | [Unternehmensserviceportal](https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/ausnahmen-vom-vorsteuerabzug.html) |
