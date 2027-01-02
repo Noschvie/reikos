@@ -132,6 +132,9 @@ func (d *Dienst) Steuerhinweise(ctx context.Context, b Benutzer, r Reise) ([]str
 		if x.Art == ArtVerpflegung && e.Taggeld > 0 {
 			h = append(h, fmt.Sprintf("Beleg „%s“: Ein ersetztes Essen kürzt das steuerfreie Taggeld. Bitte prüfen, ob es im Tagesplan angehakt ist. Der Beleg zählt hier als steuerfrei.", x.Name))
 		}
+		if x.Fremd != nil && x.Fremd.VonHand() {
+			h = append(h, fmt.Sprintf("Beleg „%s“: Der Kurs 1 € = %s %s ist von Hand eingetragen. Bitte mit dem Nachweis vergleichen, etwa der Kreditkartenabrechnung.", x.Name, x.Fremd.Kurs, x.Fremd.Waehrung))
+		}
 		for _, p := range x.Positionen {
 			if w := p.Abweichung(); w < -2 || w > 2 {
 				h = append(h, fmt.Sprintf("Beleg „%s“: Die eingetragene Umsatzsteuer %s passt nicht zu %s aus %s.", x.Name, p.Steuer, Prozent(p.Satz), p.Brutto))

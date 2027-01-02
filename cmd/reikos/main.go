@@ -25,6 +25,7 @@ import (
 	"github.com/Noschvie/reikos/internal/mail"
 	"github.com/Noschvie/reikos/internal/pdf"
 	"github.com/Noschvie/reikos/internal/postgres"
+	"github.com/Noschvie/reikos/internal/rates"
 	"github.com/Noschvie/reikos/internal/rules"
 	"github.com/Noschvie/reikos/internal/sample"
 	"github.com/Noschvie/reikos/internal/trip"
@@ -171,6 +172,22 @@ func mailAusUmgebung() (s mail.Server, m trip.Meldungen, an bool, err error) {
 	return s, m, true, nil
 }
 
+// kurseAusUmgebung liest die Adresse für Wechselkurse. Ist KURSE_URL leer
+// gesetzt, fragt reikos nichts ab und die Kurse werden von Hand eingetragen.
+func kurseAusUmgebung() (string, error) {
+	w, gesetzt := os.LookupEnv("KURSE_URL")
+	if !gesetzt {
+		return rates.Vorgabe, nil
+	}
+	if w == "" {
+		return "", nil
+	}
+	if u, err := url.Parse(w); err != nil || u.Host == "" || u.RawQuery != "" || u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("KURSE_URL: %q ist keine Adresse wie %s", w, rates.Vorgabe)
+	}
+	return w, nil
+}
+
 func starte(adresse, datenbank string, beispiele bool) error {
 	ctx, stopp := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stopp()
@@ -194,6 +211,10 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	if err != nil {
 		return err
 	}
+	kurse, err := kurseAusUmgebung()
+	if err != nil {
+		return err
+	}
 	auftritt, err := pdf.LiesAuftritt(cmp.Or(os.Getenv("BRANDING"), "branding"))
 	if err != nil {
 		return fmt.Errorf("Firmenauftritt: %w", err)
@@ -206,6 +227,9 @@ func starte(adresse, datenbank string, beispiele bool) error {
 	defer db.Close()
 
 	dienst := trip.NeuerDienst(werk, db)
+	if kurse != "" {
+		dienst.HoleKurse(rates.Frankfurter{Adresse: kurse})
+	}
 	if mitPost {
 		dienst.Melde(meldungen)
 		fertig := make(chan struct{})

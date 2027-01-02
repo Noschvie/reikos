@@ -265,6 +265,9 @@ func (b *Beleg) kurz() string {
 	if b.Ausland {
 		teile = append(teile, "ausländisch")
 	}
+	if b.Fremd != nil {
+		teile = append(teile, fmt.Sprintf("%s (%s)", b.Fremd.Summe(), b.Fremd.Kurstext()))
+	}
 	for _, p := range b.Positionen {
 		s := p.Brutto.String()
 		if !b.Ausland {
